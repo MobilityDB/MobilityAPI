@@ -339,6 +339,7 @@
     "path": "/collections/{cid}/items/{fid}/tgsequence",
     "conformanceClass": "http://www.opengis.net/spec/ogcapi-movingfeatures-1/1.0/conf/movingfeatures",
     "functions": [
+      "asBinary",
       "asMFJSON",
       "atTime",
       "numSequences",
@@ -410,6 +411,7 @@
     "path": "/collections/{cid}/items/{fid}/tgsequence/{tgid}/{qtype}",
     "conformanceClass": "http://www.opengis.net/spec/ogcapi-movingfeatures-1/1.0/conf/movingfeatures",
     "functions": [
+      "asBinary",
       "asMFJSON",
       "atTime",
       "cumulativeLength",
@@ -446,6 +448,7 @@
     "path": "/collections/{cid}/items/{fid}/tproperties/{pname}",
     "conformanceClass": "http://www.opengis.net/spec/ogcapi-movingfeatures-1/1.0/conf/movingfeatures",
     "functions": [
+      "asBinary",
       "asMFJSON",
       "atTime"
     ]

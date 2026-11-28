@@ -1324,6 +1324,10 @@ func tgSequence(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	if wantsBinary(r) {
+		writeBinary(w, r, expr, "FROM "+ident(tbl)+" WHERE id=$1", args)
+		return
+	}
 	// The tgeompoint is a sequence set; each member sequence is one OGC temporal
 	// primitive geometry, addressed by its 1-based index (sequenceN). The count
 	// is iterated in the tier so the SQL stays portable (no generate_series).
@@ -1479,6 +1483,10 @@ func getTProperty(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, cerr.Error())
 		return
 	}
+	if wantsBinary(r) {
+		writeBinary(w, r, expr, "FROM mf_tproperty WHERE cid=$1 AND fid=$2 AND name=$3", args)
+		return
+	}
 	sql := "SELECT asMFJSON(" + expr + ") FROM mf_tproperty WHERE cid=$1 AND fid=$2 AND name=$3"
 	var mfjson *string
 	if err := db.QueryRow(r.Context(), sql, args...).Scan(&mfjson); err != nil {
@@ -1509,6 +1517,10 @@ func writeTemporalProperty(w http.ResponseWriter, r *http.Request, tbl, name str
 	expr, args, cerr := clip(spec.expr, r.URL.Query(), []any{fid})
 	if cerr != nil {
 		httpErr(w, 400, cerr.Error())
+		return
+	}
+	if wantsBinary(r) {
+		writeBinary(w, r, expr, "FROM "+ident(tbl)+" WHERE id=$1", args)
 		return
 	}
 	sql := "SELECT asMFJSON(" + expr + ") FROM " + ident(tbl) + " WHERE id=$1"
@@ -1605,6 +1617,17 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 		return map[string]any{"summary": summary, "responses": map[string]any{"200": map[string]any{"description": "OK"}}}
 	}
 	get := func(summary string) map[string]any { return map[string]any{"get": op(summary)} }
+	// valueOp is #op for an operation answering one temporal value, which a
+	// request naming the binary media type receives as asBinary writes it
+	// (#wantsBinary) in place of its JSON document.
+	valueOp := func(summary string) map[string]any {
+		return map[string]any{"summary": summary, "responses": map[string]any{"200": map[string]any{
+			"description": "OK",
+			"content": map[string]any{
+				"application/json": map[string]any{},
+				binaryMedia:        map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}},
+			}}}}
+	}
 	// The query parameters OGC API - Moving Features - Part 1 specifies, in the
 	// form its parameter requirements give them. getWith attaches them to the
 	// operation that accepts them.
@@ -1664,14 +1687,14 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 				"delete": op("Delete a moving feature"),
 			},
 			"/collections/{cid}/items/{fid}/tgsequence": map[string]any{
-				"get": withParams(op("Temporal geometry sequence (TemporalGeometrySequence; members addressable by their 1-based id)"),
+				"get": withParams(valueOp("Temporal geometry sequence (TemporalGeometrySequence; members addressable by their 1-based id)"),
 					limitParam, bboxParam, datetimeParam, leafParam, subTrajectoryParam),
 				"post": op("Append a temporally-disjoint member sequence"),
 			},
 			"/collections/{cid}/items/{fid}/tgsequence/{tgid}": map[string]any{
 				"delete": op("Delete a temporal primitive geometry (member sequence) by id"),
 			},
-			"/collections/{cid}/items/{fid}/tgsequence/{tgid}/{qtype}": get("Derived query on a member geometry: distance | velocity | raster (acceleration → 501, not derivable for this motion model); raster reads the rasters of the raster collection `collection` along it, from band `band` (1 by default), kept to the values in `valueRange=lo,hi` when given"),
+			"/collections/{cid}/items/{fid}/tgsequence/{tgid}/{qtype}": map[string]any{"get": valueOp("Derived query on a member geometry: distance | velocity | raster (acceleration → 501, not derivable for this motion model); raster reads the rasters of the raster collection `collection` along it, from band `band` (1 by default), kept to the values in `valueRange=lo,hi` when given")},
 			"/collections/{cid}/items/{fid}/tproperties": map[string]any{
 				// The document this route answers carries each property's name, type,
 				// unit and links, and no valueSequence — which `temporalProperty`
@@ -1682,7 +1705,7 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 				"post": op("Add one or more temporal properties (TReal | TInteger | TText | TBoolean) to a feature"),
 			},
 			"/collections/{cid}/items/{fid}/tproperties/{pname}": map[string]any{
-				"get": withParams(op("A stored temporal property as an OGC temporalProperty"),
+				"get": withParams(valueOp("A stored temporal property as an OGC temporalProperty"),
 					datetimeParam, leafParam, subTemporalValueParam),
 				"post":   op("Append values to a temporal property (temporally disjoint; overlap → 409)"),
 				"delete": op("Delete a temporal property"),

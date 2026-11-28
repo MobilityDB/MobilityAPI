@@ -425,6 +425,15 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {},
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -518,6 +527,15 @@
       "get": {
         "responses": {
           "200": {
+            "content": {
+              "application/json": {},
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -625,6 +643,15 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {},
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "OK"
           }
         },

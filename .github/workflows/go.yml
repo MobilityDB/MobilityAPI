@@ -63,12 +63,15 @@ jobs:
       # the copy in the tree the current one. A type MEOS gains arrives here as
       # a difference to regenerate, which is the whole reason the table is
       # generated: a hand-kept copy goes stale in silence instead.
+      - name: Stage the catalog
+        # Where tools/refresh.conf's CATALOG_DEST stages it, which the generator reads
+        run: cp "${{ steps.provision.outputs.catalog-path }}" tools/codegen/meos-idl.json
+
       - name: The generated table is what the catalog declares
         run: |
-          go run ./tools/codegen -catalog "${{ steps.provision.outputs.catalog-path }}" \
-            -o catalog_gen.go -o-meos mathops_meos_gen.go
+          go run ./tools/codegen -o catalog_gen.go -o-meos mathops_meos_gen.go
           if ! git diff --quiet -- catalog_gen.go mathops_meos_gen.go; then
-            echo "::error::the generated files are not what the catalog declares. Regenerate them: go run ./tools/codegen -catalog <meos-idl.json>"
+            echo "::error::the generated files are not what the catalog declares. Regenerate them: tools/refresh-from-master.sh"
             git diff -- catalog_gen.go mathops_meos_gen.go
             exit 1
           fi

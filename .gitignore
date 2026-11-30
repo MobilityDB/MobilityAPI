@@ -8,3 +8,6 @@ live.log
 
 # the sample set the CI freshness check re-emits for comparison
 samples.emitted/
+
+# the catalog tools/refresh.conf (CATALOG_DEST) and CI stage
+tools/codegen/meos-idl.json

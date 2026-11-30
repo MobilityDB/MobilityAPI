@@ -12,7 +12,10 @@
 //
 // Usage:
 //
-//	go run ./tools/codegen -catalog <meos-idl.json> -o catalog_gen.go
+//	go run ./tools/codegen [-catalog <meos-idl.json>] -o catalog_gen.go
+//
+// The catalog defaults to tools/codegen/meos-idl.json, where tools/refresh.conf's
+// CATALOG_DEST stages it (git ignores it).
 //
 // The catalog is derived, never committed: CI generates it from a MobilityDB
 // commit with MobilityDB/MEOS-API's provision-meos action, regenerates this
@@ -340,12 +343,16 @@ type temporalType struct {
 }
 
 func main() {
-	path := flag.String("catalog", "meos-idl.json", "the MEOS-API catalog")
+	path := flag.String("catalog", "tools/codegen/meos-idl.json", "the MEOS-API catalog")
 	out := flag.String("o", "catalog_gen.go", "file to write")
 	outMeos := flag.String("o-meos", "mathops_meos_gen.go", "file to write the cgo dispatch to")
 	flag.Parse()
 
 	raw, err := os.ReadFile(*path)
+	if os.IsNotExist(err) {
+		fail(fmt.Errorf("no catalog at %s: tools/refresh-from-master.sh stages the "+
+			"meos-idl.json of MobilityDB master there", *path))
+	}
 	if err != nil {
 		fail(err)
 	}

@@ -33,11 +33,12 @@ resolved: `argConversions` in `tools/codegen` fills a `double`, an `int` and a
 and an interpolation, whose operations get no call. A type in neither stops the
 generator, naming the function that takes it.
 
-Run it against a catalog:
+Run it against the catalog `tools/refresh-from-master.sh` stages at
+`tools/codegen/meos-idl.json` (`CATALOG_DEST` in `tools/refresh.conf`, git-ignored),
+or name another one with `-catalog`:
 
 ```bash
-go run ./tools/codegen -catalog <meos-idl.json> \
-  -o catalog_gen.go -o-meos mathops_meos_gen.go
+go run ./tools/codegen -o catalog_gen.go -o-meos mathops_meos_gen.go
 ```
 
 ## Where the facts come from

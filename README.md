@@ -16,7 +16,7 @@ MobilityAPI exposes MobilityDB collections of moving features over plain HTTP �
 - **Index-using filters** — `bbox` and `datetime` push to the MobilityDB GiST index; `subtrajectory` clips with `atTime`.
 - **Lakehouse export** — a streaming `GET …/export` feed (NDJSON, or `?format=parquet` with the trajectory WKB plus a bbox/time sidecar) that DuckDB / MobilityDuck / Spark can ingest directly.
 
-This Go server is the reference (production) implementation. A PyMEOS-based Python implementation is also available at [MobilityAPI-Python](https://github.com/MobilityDB/MobilityAPI-Python).
+This Go server is the implementation of OGC API – Moving Features for MobilityDB. The PyMEOS-based Python implementation it grew out of, [MobilityAPI-Python](https://github.com/MobilityDB/MobilityAPI-Python), is archived and kept read-only.
 
 ## Architecture
 

@@ -5,6 +5,18 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  # A release of the ecosystem names one MobilityDB commit, and every binding passes on it
+  # before the release ships: dispatched with that commit, both jobs below derive the catalog
+  # and build the database from it. A push and a pull request take master.
+  workflow_dispatch:
+    inputs:
+      mobilitydb-ref:
+        description: "The MobilityDB commit, tag or branch to test against"
+        type: string
+        default: master
+
+env:
+  MOBILITYDB_REF: ${{ inputs.mobilitydb-ref || 'master' }}
 
 jobs:
   # Everything that needs no database and no library: the formatting, and that
@@ -48,15 +60,15 @@ jobs:
       - name: Vet and build, spark backend
         run: go vet -tags spark ./... && go build -tags spark ./...
 
-      # The MEOS-API catalog, derived here from MobilityDB master by the action
-      # every binding in the ecosystem uses. It is never committed: it is a
-      # derived artifact of one MobilityDB commit, and a tracked copy is drift
+      # The MEOS-API catalog, derived here from the MobilityDB commit under test by
+      # the action every binding in the ecosystem uses. It is never committed: it is
+      # a derived artifact of one MobilityDB commit, and a tracked copy is drift
       # waiting to happen.
       - name: Derive the MEOS-API catalog
         id: provision
         uses: MobilityDB/MEOS-API/.github/actions/provision-meos@master
         with:
-          mobilitydb-ref: master
+          mobilitydb-ref: ${{ env.MOBILITYDB_REF }}
 
       # catalog_gen.go is the catalog's temporal-type registry projected into
       # Go, so it is generated rather than kept by hand, and this is what makes
@@ -75,7 +87,7 @@ jobs:
             git diff -- catalog_gen.go mathops_meos_gen.go
             exit 1
           fi
-          echo "the committed tables are what the catalog of MobilityDB master declares"
+          echo "the committed tables are what the catalog of MobilityDB $MOBILITYDB_REF declares"
 
   # EVERY TEST THIS REPOSITORY CARRIES RUNS HERE, AND NONE OF THEM SKIPS.
   # A test skips when a precondition is missing from the job that collects it,
@@ -102,7 +114,7 @@ jobs:
   # whenever that tag was pushed. The recipe below is MobilityDB's own
   # .github/workflows/pgversion.yml, read from the checkout under test.
   conformance:
-    name: Every test, against MobilityDB master
+    name: Every test, against MobilityDB ${{ inputs.mobilitydb-ref || 'master' }}
     runs-on: ubuntu-24.04
     env:
       PGVERSION: "18"
@@ -125,17 +137,17 @@ jobs:
 
       - uses: actions/checkout@v5
 
-      - name: Check out MobilityDB master
+      - name: Check out the MobilityDB commit under test
         uses: actions/checkout@v5
         with:
           repository: MobilityDB/MobilityDB
-          ref: master
+          ref: ${{ env.MOBILITYDB_REF }}
           path: mobilitydb
 
       - name: Name the commit under test
         id: mdb
         run: |
-          git -C mobilitydb log -1 --format='MobilityDB master %H %s'
+          git -C mobilitydb log -1 --format="MobilityDB $MOBILITYDB_REF %H %s"
           echo "sha=$(git -C mobilitydb rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v6

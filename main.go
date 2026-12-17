@@ -98,7 +98,6 @@ func mdbInterp(s string) (string, error) {
 }
 
 var epsgName = regexp.MustCompile(`"name":\s*"EPSG:(\d+)"`)
-var epsgURN = regexp.MustCompile(`EPSG:+(\d+)`)
 
 // ogcify turns what MobilityDB writes into what the standard names. The
 // interpolation needs nothing: MobilityDB's "Step" is already the token both
@@ -563,25 +562,69 @@ func featureCollectionDescription(ctx context.Context, cid string) (map[string]a
 	return col, nil
 }
 
-// epsgURI matches the EPSG code in an OGC CRS URI (.../def/crs/EPSG/0/<code>).
-var epsgURI = regexp.MustCompile(`EPSG/\d+/(\d+)`)
+// srsSRID answers the SRID of the coordinate reference system a name names,
+// read by MEOS, which reads each spelling the published OGC standards write
+// and refuses every other with its own message. A refused name is the
+// client's error, 400, as #mdbInterp answers a name the standard does not
+// admit.
+func srsSRID(ctx context.Context, name string) (int, error) {
+	var srid int
+	if err := db.QueryRow(ctx, `SELECT srsSRID($1)`, name).Scan(&srid); err != nil {
+		return 0, statusErr{400, err.Error()}
+	}
+	return srid, nil
+}
 
-// crsCode extracts an EPSG code from a collection body's crs field (a URI, a
-// URI array, or a bare integer); it defaults to 4326 (CRS84) when absent.
-func crsCode(raw json.RawMessage) int {
-	s := string(raw)
-	if m := epsgURI.FindStringSubmatch(s); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n
+// crsCode answers the SRID of the crs member of a Collection body, a name or
+// an array of names whose first is the system the features are stored in,
+// each name read by #srsSRID, or a JSON number, which is an SRID. An absent
+// member is CRS84, SRID 4326, the default the standard states.
+func crsCode(ctx context.Context, raw json.RawMessage) (int, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 4326, nil
 	}
-	if m := epsgURN.FindStringSubmatch(s); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n
+	var srid int
+	if err := json.Unmarshal(raw, &srid); err == nil {
+		return srid, nil
 	}
-	if n, err := strconv.Atoi(strings.Trim(s, " \t\n\"")); err == nil {
-		return n
+	var names []string
+	var name string
+	if err := json.Unmarshal(raw, &name); err == nil {
+		names = []string{name}
+	} else if err := json.Unmarshal(raw, &names); err != nil || len(names) == 0 {
+		return 0, statusErr{400, "crs " + string(raw) + " is neither the name of a " +
+			"coordinate reference system nor an array of such names"}
 	}
-	return 4326
+	for i, n := range names {
+		s, err := srsSRID(ctx, n)
+		if err != nil {
+			return 0, err
+		}
+		if i == 0 {
+			srid = s
+		}
+	}
+	return srid, nil
+}
+
+// featureCRS answers the SRID of the crs member of a Feature, the name its
+// properties state, as MF-JSON and GeoJSON name a system, read by #srsSRID
+// as #crsCode reads the crs of a Collection; an absent member is the SRID of
+// the collection.
+func featureCRS(ctx context.Context, raw json.RawMessage, collection int) (int, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return collection, nil
+	}
+	var c struct {
+		Properties struct {
+			Name *string `json:"name"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil || c.Properties.Name == nil {
+		return 0, statusErr{400, "crs " + string(raw) + " states no name of a " +
+			"coordinate reference system in its properties"}
+	}
+	return srsSRID(ctx, *c.Properties.Name)
 }
 
 // postCollection registers a new collection: it creates the feature table with
@@ -647,7 +690,11 @@ func postCollection(w http.ResponseWriter, r *http.Request) {
 			"collection can hold its moving features in; it is one of "+geometryTypeNames())
 		return
 	}
-	srid := crsCode(c.CRS)
+	srid, err := crsCode(r.Context(), c.CRS)
+	if err != nil {
+		httpErr(w, errStatus(err, 400), err.Error())
+		return
+	}
 	tx, err := db.Begin(r.Context())
 	if err != nil {
 		httpErr(w, 500, err.Error())
@@ -694,9 +741,14 @@ func putCollection(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "invalid Collection body")
 		return
 	}
+	srid, err := crsCode(r.Context(), c.CRS)
+	if err != nil {
+		httpErr(w, errStatus(err, 400), err.Error())
+		return
+	}
 	ct, err := db.Exec(r.Context(),
 		`UPDATE collections SET title=$2, description=$3, crs=$4 WHERE id=$1`,
-		cid, c.Title, c.Description, crsCode(c.CRS))
+		cid, c.Title, c.Description, srid)
 	if err != nil {
 		httpErr(w, 400, "update failed: "+err.Error())
 		return
@@ -1942,8 +1994,10 @@ func postItem(w http.ResponseWriter, r *http.Request) {
 	}
 	tgBytes, _ := json.Marshal(feat.TG)
 	// default to the collection CRS; an explicit feature crs overrides it
-	if m := epsgURN.FindStringSubmatch(string(feat.CRS)); m != nil {
-		srid, _ = strconv.Atoi(m[1])
+	srid, err := featureCRS(r.Context(), feat.CRS, srid)
+	if err != nil {
+		httpErr(w, errStatus(err, 400), err.Error())
+		return
 	}
 	id, _ := feat.ID.Int64()
 	var execErr error

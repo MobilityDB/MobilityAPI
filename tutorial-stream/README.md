@@ -79,9 +79,11 @@ query on the property processes them in real time — the broker-agnostic form o
 the EDR Pub/Sub source (a Kafka/MQTT binding feeds the same hub).
 
 The geometry query streams the moving feature's position as `{datetime,
-coordinates}` events — the feed an animated map consumes: a browser subscribes to
-the SSE stream and renders the moving point (e.g. a DeckGL `TripsLayer` over a
-MapLibre basemap, with [MEOS.js](https://github.com/MobilityDB/MEOS.js) handling
-the temporal values client-side), interpolating between the streamed vertices to
-animate smooth motion. A property query (speed → knots, or a windowed aggregate)
+coordinates}` events — the feed an animated map consumes. The animated maps of
+this tutorial are the pages of
+[MobilityDeck's `stream/map`](https://github.com/MobilityDB/MobilityDeck/tree/main/stream/map):
+a browser subscribes to the SSE stream, and
+[MEOS.js](https://github.com/MobilityDB/MEOS.js) computes the position of each
+moving feature at the clock between the streamed vertices, drawn by DeckGL over a
+MapLibre basemap. A property query (speed → knots, or a windowed aggregate)
 overlays the live value.

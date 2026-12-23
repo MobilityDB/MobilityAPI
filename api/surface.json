@@ -568,6 +568,46 @@
   },
   {
     "method": "GET",
+    "path": "/collections/{cid}/tgsequence/queries",
+    "extension": true,
+    "functions": []
+  },
+  {
+    "method": "POST",
+    "path": "/collections/{cid}/tgsequence/queries",
+    "extension": true,
+    "functions": [
+      "asMFJSON",
+      "transform",
+      "tsample"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/collections/{cid}/tgsequence/queries/{qid}",
+    "extension": true,
+    "functions": []
+  },
+  {
+    "method": "GET",
+    "path": "/collections/{cid}/tgsequence/queries/{qid}",
+    "extension": true,
+    "functions": []
+  },
+  {
+    "method": "GET",
+    "path": "/collections/{cid}/tgsequence/queries/{qid}/stream",
+    "extension": true,
+    "functions": []
+  },
+  {
+    "method": "GET",
+    "path": "/collections/{cid}/tgsequence/queries/{qid}/ws",
+    "extension": true,
+    "functions": []
+  },
+  {
+    "method": "GET",
     "path": "/collections/{cid}/timeseries",
     "extension": true,
     "functions": [

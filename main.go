@@ -264,6 +264,14 @@ func routeTable() []route {
 		{"GET", "/collections/{cid}/items/{fid}/tgsequence/queries/{qid}/stream", streamQuery, extension},
 		{"GET", "/collections/{cid}/items/{fid}/tgsequence/queries/{qid}/ws", websocketQuery, extension},
 		{"DELETE", "/collections/{cid}/items/{fid}/tgsequence/queries/{qid}", deleteQuery, extension},
+		// The same over every moving feature of a collection, each position
+		// carrying the identifier of its feature: the feed of a map of a fleet.
+		{"POST", "/collections/{cid}/tgsequence/queries", postCollectionGeometryQuery, extension},
+		{"GET", "/collections/{cid}/tgsequence/queries", listCollectionGeometryQueries, extension},
+		{"GET", "/collections/{cid}/tgsequence/queries/{qid}", getQuery, extension},
+		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/stream", streamQuery, extension},
+		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/ws", websocketQuery, extension},
+		{"DELETE", "/collections/{cid}/tgsequence/queries/{qid}", deleteQuery, extension},
 	}
 	// OGC API - EDR: the queries of a collection (#edrCollectionQuery), the
 	// instances of a raster collection, one per period, and the queries of each.
@@ -1786,10 +1794,20 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			},
 			"/collections/{cid}/items/{fid}/tgsequence/queries/{qid}/stream": get("Moving-feature positions, or a window aggregate of its temporal geometry, as Server-Sent Events (see api/streaming-asyncapi.yaml)"),
 			"/collections/{cid}/items/{fid}/tgsequence/queries/{qid}/ws":     get("Moving-feature positions, or a window aggregate of its temporal geometry, over a WebSocket (see api/streaming-asyncapi.yaml)"),
-			"/collections/{cid}/export":                                      get("Bulk lakehouse export: NDJSON, or ?format=parquet (WKB + bbox/time sidecar)"),
-			"/collections/{cid}/coverage":                                    get("OGC API - Coverages: the raster of one period of a raster collection, subset by bbox, datetime, subset and properties, as GeoTIFF or CoverageJSON"),
-			"/collections/{cid}/schema":                                      get("OGC API - Coverages: the fields of a raster collection, one per band"),
-			"/collections/{cid}/bulk":                                        map[string]any{"post": op("Bulk ingest (extension): a batch of (vehicleId, position, time) observations as GeoJSON Points or GeoParquet, optionally gzip/deflate/br/zstd-compressed; each is appended as one instant")},
+			"/collections/{cid}/tgsequence/queries": map[string]any{
+				"get":  op("List the position continuous queries of a collection"),
+				"post": op("Register a continuous query streaming the positions of every moving feature of the collection in timestamp order, each carrying the identifier of its feature; sample (seconds) samples each trajectory, and topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS"),
+			},
+			"/collections/{cid}/tgsequence/queries/{qid}": map[string]any{
+				"get":    op("Collection position continuous-query status (the cquery link object)"),
+				"delete": op("Stop a collection position continuous query"),
+			},
+			"/collections/{cid}/tgsequence/queries/{qid}/stream": get("The positions of the moving features of a collection, each with the identifier of its feature, as Server-Sent Events (see api/streaming-asyncapi.yaml)"),
+			"/collections/{cid}/tgsequence/queries/{qid}/ws":     get("The positions of the moving features of a collection, each with the identifier of its feature, over a WebSocket (see api/streaming-asyncapi.yaml)"),
+			"/collections/{cid}/export":                          get("Bulk lakehouse export: NDJSON, or ?format=parquet (WKB + bbox/time sidecar)"),
+			"/collections/{cid}/coverage":                        get("OGC API - Coverages: the raster of one period of a raster collection, subset by bbox, datetime, subset and properties, as GeoTIFF or CoverageJSON"),
+			"/collections/{cid}/schema":                          get("OGC API - Coverages: the fields of a raster collection, one per band"),
+			"/collections/{cid}/bulk":                            map[string]any{"post": op("Bulk ingest (extension): a batch of (vehicleId, position, time) observations as GeoJSON Points or GeoParquet, optionally gzip/deflate/br/zstd-compressed; each is appended as one instant")},
 		},
 	}
 	paths := doc["paths"].(map[string]any)

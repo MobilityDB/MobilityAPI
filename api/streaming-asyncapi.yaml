@@ -63,6 +63,18 @@ channels:
         $ref: '#/components/messages/position'
       geometryWindowAggregate:
         $ref: '#/components/messages/geometryWindowAggregate'
+  collectionResults:
+    address: /collections/{cid}/tgsequence/queries/{queryId}/stream
+    description: >-
+      Positions of every moving feature of a collection, in timestamp order,
+      each carrying the identifier of its feature (a MobilityAPI extension; no
+      OGC class is claimed).
+    parameters:
+      cid: { description: collection id }
+      queryId: { description: registered query id }
+    messages:
+      collectionPosition:
+        $ref: '#/components/messages/collectionPosition'
 
   propertyResultsWebSocket:
     address: /collections/{cid}/items/{fid}/tproperties/{name}/queries/{queryId}/ws
@@ -93,6 +105,17 @@ channels:
         $ref: '#/components/messages/position'
       geometryWindowAggregate:
         $ref: '#/components/messages/geometryWindowAggregate'
+  collectionResultsWebSocket:
+    address: /collections/{cid}/tgsequence/queries/{queryId}/ws
+    description: The results of a collection position continuous query over a WebSocket.
+    servers:
+      - $ref: '#/servers/tierWebSocket'
+    parameters:
+      cid: { description: collection id }
+      queryId: { description: registered query id }
+    messages:
+      collectionPosition:
+        $ref: '#/components/messages/collectionPosition'
 
   kafkaResults:
     address: '{topic}'
@@ -110,6 +133,8 @@ channels:
         $ref: '#/components/messages/position'
       geometryWindowAggregate:
         $ref: '#/components/messages/geometryWindowAggregate'
+      collectionPosition:
+        $ref: '#/components/messages/collectionPosition'
 
 operations:
   receivePropertyResults:
@@ -118,12 +143,18 @@ operations:
   receiveGeometryResults:
     action: receive
     channel: { $ref: '#/channels/geometryResults' }
+  receiveCollectionResults:
+    action: receive
+    channel: { $ref: '#/channels/collectionResults' }
   receivePropertyResultsWebSocket:
     action: receive
     channel: { $ref: '#/channels/propertyResultsWebSocket' }
   receiveGeometryResultsWebSocket:
     action: receive
     channel: { $ref: '#/channels/geometryResultsWebSocket' }
+  receiveCollectionResultsWebSocket:
+    action: receive
+    channel: { $ref: '#/channels/collectionResultsWebSocket' }
   receiveKafkaResults:
     action: receive
     channel: { $ref: '#/channels/kafkaResults' }
@@ -190,6 +221,21 @@ components:
         type: object
         required: [datetime, coordinates]
         properties:
+          datetime: { type: string }
+          coordinates:
+            type: array
+            items: { type: number }
+            minItems: 2
+            maxItems: 3
+    collectionPosition:
+      name: collectionPosition
+      title: Position of a moving feature of a collection
+      contentType: application/json
+      payload:
+        type: object
+        required: [id, datetime, coordinates]
+        properties:
+          id: { type: integer, description: the identifier of the feature }
           datetime: { type: string }
           coordinates:
             type: array

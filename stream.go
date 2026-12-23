@@ -44,7 +44,7 @@ type Instant struct {
 // is either a transform (Op set) or a windowed aggregate (Agg + Window set); a
 // geometry query streams positions.
 type QuerySpec struct {
-	Kind     string // "transform" (a temporal property) or "geometry" (the moving point)
+	Kind     string // "transform" (a temporal property), "geometry" (the moving point) or "collection" (the moving points of a collection)
 	CID      string
 	FID      int
 	Pname    string
@@ -376,8 +376,11 @@ func (cq *contQuery) status() string {
 }
 
 func (cq *contQuery) basePath() string {
-	if cq.spec.Kind == "geometry" {
+	switch cq.spec.Kind {
+	case "geometry":
 		return fmt.Sprintf("/collections/%s/items/%d/tgsequence/queries", cq.spec.CID, cq.spec.FID)
+	case "collection":
+		return fmt.Sprintf("/collections/%s/tgsequence/queries", cq.spec.CID)
 	}
 	return fmt.Sprintf("/collections/%s/items/%d/tproperties/%s/queries", cq.spec.CID, cq.spec.FID, cq.spec.Pname)
 }
@@ -434,11 +437,23 @@ func (r *streamRegistry) remove(id string) {
 }
 
 func (r *streamRegistry) list(cid string, fid int, name string) []*contQuery {
+	return r.filter(func(cq *contQuery) bool {
+		return cq.spec.Kind != "collection" && cq.spec.CID == cid && cq.spec.FID == fid && cq.spec.Pname == name
+	})
+}
+
+// listKind lists the queries of the kind over the collection cid.
+func (r *streamRegistry) listKind(cid, kind string) []*contQuery {
+	return r.filter(func(cq *contQuery) bool { return cq.spec.Kind == kind && cq.spec.CID == cid })
+}
+
+// filter lists the queries keep admits, ordered by identifier.
+func (r *streamRegistry) filter(keep func(*contQuery) bool) []*contQuery {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]*contQuery, 0)
 	for _, cq := range r.queries {
-		if cq.spec.CID == cid && cq.spec.FID == fid && cq.spec.Pname == name {
+		if keep(cq) {
 			out = append(out, cq)
 		}
 	}

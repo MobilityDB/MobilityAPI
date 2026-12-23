@@ -123,12 +123,12 @@ jobs:
       # The vendored OGC schema bundle is compared against what OGC publishes.
       MFAPI_SCHEMA_FRESHNESS: "1"
       # The floor is every result line `go test -v` writes, subtests included:
-      # 86 top-level tests and 64 subtests. Subtests belong in it because a
+      # 139 top-level tests and 108 subtests. Subtests belong in it because a
       # t.Run whose body skips is as unrun as its parent would be, and deleting
       # a case from a table-driven test moves nothing else. Raise it when the
       # suite grows. Lowering it belongs in the same commit as the removal it
       # accounts for, because deleting a test is what a skip refusal cannot see.
-      MFAPI_TEST_FLOOR: "150"
+      MFAPI_TEST_FLOOR: "247"
     steps:
       # git names the branch a repository it initialises starts on, so the checkout
       # prints no hint about an unset default.

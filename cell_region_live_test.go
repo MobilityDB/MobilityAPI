@@ -17,10 +17,10 @@ func TestLiveEDRQueriesOverCells(t *testing.T) {
 	mux, done := atsLiveMux(t)
 	defer done()
 	for _, c := range []struct{ typ, mfjson, cell string }{
-		// The H3 cell of resolution 5 holding the point, as latLngToCell gives
+		// The H3 cell of resolution 5 holding the point, as geoToH3Cell gives
 		// it, and the S2 cell of level 10, as the conversion of a temporal point
 		// ts2cell(tgeompoint, 10) gives it (605_ts2cell_spatialfuncs)
-		{"th3index", "MovingH3Index", "CAST(latLngToCell(ST_SetSRID(ST_Point($1, $2), 4326), 5) AS text)"},
+		{"th3index", "MovingH3Index", "CAST(geoToH3Cell(ST_SetSRID(ST_Point($1, $2), 4326), 5) AS text)"},
 		{"ts2cell", "MovingS2Cell", "CAST(startValue(ts2cell(tgeompoint(ST_SetSRID(ST_Point($1, $2), 4326), " +
 			"timestamptz '2001-01-01'), 10)) AS text)"},
 	} {

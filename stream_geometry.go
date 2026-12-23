@@ -132,27 +132,7 @@ func geometryEvents(ctx context.Context, tbl string, fid int, interval time.Dura
 	if err != nil {
 		return nil, err
 	}
-	out := make(chan Event)
-	go func() {
-		defer close(out)
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		i := 0
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				select {
-				case out <- positions[i]:
-				case <-ctx.Done():
-					return
-				}
-				i = (i + 1) % len(positions)
-			}
-		}
-	}()
-	return out, nil
+	return replayEvents(ctx, positions, interval), nil
 }
 
 // postGeometryQuery registers a continuous query that streams the moving

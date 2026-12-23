@@ -43,6 +43,7 @@ func TestAPIDeclaresStreamingPaths(t *testing.T) {
 		"/collections/{cid}/items/{fid}/tproperties/{pname}/queries",
 		"/collections/{cid}/items/{fid}/tproperties/{pname}/ingest",
 		"/collections/{cid}/items/{fid}/tgsequence/queries",
+		"/collections/{cid}/tgsequence/queries",
 	} {
 		if _, ok := doc.Paths[p]; !ok {
 			t.Errorf("API definition is missing the streaming path %q", p)

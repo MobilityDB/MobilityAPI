@@ -68,7 +68,10 @@ channels:
     description: >-
       Positions of every moving feature of a collection, in timestamp order,
       each carrying the identifier of its feature (a MobilityAPI extension; no
-      OGC class is claimed).
+      OGC class is claimed). A query registered with speed plays the positions
+      on the clock of their timestamps, speed seconds in a second, sending
+      every intervalMs the positions the clock has reached; without speed, one
+      position is sent every intervalMs.
     parameters:
       cid: { description: collection id }
       queryId: { description: registered query id }

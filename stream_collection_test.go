@@ -5,6 +5,7 @@ package main
 // #TestCqueryLinkGeometryScope and #TestLiveGeometryWindowAggregates.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -152,8 +153,90 @@ func TestLiveCollectionPositionsSampled(t *testing.T) {
 	}
 }
 
-// A query over a collection refuses an aggregation, a negative sample and an
-// unknown collection.
+// paceEvents sends the events on the clock of their timestamps, speed times
+// faster than the wall clock, then again from the first: at speed 100, the
+// event 30 s after the first arrives 300 ms after it, and none arrives early.
+// #replayEvents, which it stands beside, is read through #TestLiveCollectionPositions.
+func TestPaceEvents(t *testing.T) {
+	var events []Event
+	for _, ts := range []string{"2026-01-01T08:00:00Z", "2026-01-01T08:00:10Z",
+		"2026-01-01T08:00:20Z", "2026-01-01T08:00:30Z"} {
+		events = append(events, Event{"datetime": ts})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	start := time.Now()
+	ch := paceEvents(ctx, events, 5*time.Millisecond, 100)
+	for i := 0; i < 5; i++ {
+		select {
+		case ev := <-ch:
+			elapsed := time.Since(start)
+			if want := events[i%4]["datetime"]; ev["datetime"] != want {
+				t.Fatalf("event %d = %v, want %v", i, ev["datetime"], want)
+			}
+			if i < 4 && elapsed < time.Duration(i)*100*time.Millisecond {
+				t.Errorf("event %d arrived after %v, before its %d ms", i, elapsed, i*100)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%d of 5 events read in 5 s", i)
+		}
+	}
+}
+
+// paceBurst counts the events within two ticks of timestamps, as
+// #TestPaceEvents reads them sent: at speed 1 and ticks of 1 s, three of
+// 08:00:00, 08:00:01, 08:00:02, 08:00:10 and 08:00:11 fall within 2 s.
+func TestPaceBurst(t *testing.T) {
+	var events []Event
+	for _, s := range []string{"00", "01", "02", "10", "11"} {
+		events = append(events, Event{"datetime": "2026-01-01T08:00:" + s + "Z"})
+	}
+	if got := paceBurst(events, time.Second, 1); got != 3 {
+		t.Errorf("paceBurst = %d, want 3", got)
+	}
+}
+
+// A subscriber buffers the burst its query declares, so a burst sent before
+// it reads is kept whole, where a buffer of the 32 results #subscribe keeps
+// at least holds a third of it.
+func TestSubscribeBuffersTheBurst(t *testing.T) {
+	src := make(chan Event)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reg := &streamRegistry{queries: map[string]*contQuery{}}
+	cq := reg.register(QuerySpec{Kind: "collection", CID: "x", Burst: 100}, nil, src, cancel)
+	ch := cq.subscribe()
+	for i := 0; i < 100; i++ {
+		select {
+		case src <- Event{"n": i}:
+		case <-ctx.Done():
+		}
+	}
+	close(src)
+	n := 0
+	for range ch {
+		n++
+	}
+	if n != 100 {
+		t.Errorf("the subscriber read %d of a burst of 100", n)
+	}
+}
+
+// A query played at a speed streams the positions in the order of
+// #TestLiveCollectionPositions: at speed 54000 the 90 minutes of the
+// collection last 100 ms.
+func TestLiveCollectionPositionsAtSpeed(t *testing.T) {
+	evs := collectionEvents(t, `{"intervalMs":5,"speed":54000}`, 8)
+	want := []string{"1 08:00", "1 08:10", "1 08:25", "1 08:45", "2 09:00", "2 09:12", "2 09:30", "1 08:00"}
+	for i, ev := range evs {
+		if got := eventAt(ev); got != want[i] {
+			t.Errorf("event %d = %s, want %s", i, got, want[i])
+		}
+	}
+}
+
+// A query over a collection refuses an aggregation, a negative sample, a
+// negative speed and an unknown collection.
 func TestLiveCollectionPositionsRefused(t *testing.T) {
 	mux, done := atsLiveMux(t)
 	defer done()
@@ -164,6 +247,7 @@ func TestLiveCollectionPositionsRefused(t *testing.T) {
 		{"/collections/conformance/tgsequence/queries",
 			`{"aggregation":"LENGTH","window":{"type":"COUNT","size":2}}`, 400},
 		{"/collections/conformance/tgsequence/queries", `{"sample":-1}`, 400},
+		{"/collections/conformance/tgsequence/queries", `{"speed":-1}`, 400},
 		{"/collections/nosuchcollection/tgsequence/queries", `{}`, 404},
 	} {
 		if rec := atsDo(t, mux, "POST", c.path, c.body); rec.Code != c.code {

@@ -801,7 +801,7 @@
             "description": "OK"
           }
         },
-        "summary": "Register a continuous query streaming the positions of every moving feature of the collection in timestamp order, each carrying the identifier of its feature; sample (seconds) samples each trajectory, and topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS",
+        "summary": "Register a continuous query streaming the positions of every moving feature of the collection in timestamp order, each carrying the identifier of its feature; sample (seconds) samples each trajectory, speed plays the positions on the clock of their timestamps that many seconds in a second (sending every intervalMs the positions the clock has reached; without it, one position every intervalMs), and topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS",
         "x-mobilityapi-extension": true
       }
     },

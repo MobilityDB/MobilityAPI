@@ -12,7 +12,9 @@ any MEOS-backed engine. The backend is chosen by the `MFAPI_DSN` scheme where th
 starts, not in the notebook:
 
 - `postgres://…` — PostgreSQL / MobilityDB (default build).
-- `duckdb:…` — MobilityDuck over DuckDB (`-tags duckdb`).
+- `duckdb:…` — MobilityDuck over DuckDB (`-tags duckdb`): the tier links DuckDB 1.5.6, the
+  version MobilityDuck's extension is built for, and loads the extension at each path of
+  `MFAPI_DUCKDB_EXTS` (comma-separated).
 - `spark:…` — MobilitySpark over Spark Connect (`-tags spark`).
 
 This mirrors the streaming tutorial, where `MFAPI_STREAM_ENGINE` switches the continuous

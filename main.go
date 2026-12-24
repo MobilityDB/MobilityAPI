@@ -361,6 +361,18 @@ func collectionGeneric(ctx context.Context, table string) bool {
 	return true
 }
 
+// tpropertyStored reports whether the table of the stored temporal
+// properties, mf_tproperty, exists, by the portable probe of
+// #collectionGeneric: a SELECT of it with LIMIT 0 succeeds only when it does.
+func tpropertyStored(ctx context.Context) bool {
+	rows, err := db.Query(ctx, "SELECT 1 FROM mf_tproperty LIMIT 0")
+	if err != nil {
+		return false
+	}
+	rows.Close()
+	return true
+}
+
 // featCols lists the non-geometry feature columns carried through the inner
 // selects so the projection can read them.
 func featCols(generic bool) string {
@@ -1626,9 +1638,7 @@ func listTProperties(w http.ResponseWriter, r *http.Request) {
 	}
 	base := r.URL.Path
 	list := make([]map[string]any, 0)
-	var reg *string
-	db.QueryRow(r.Context(), "SELECT to_regclass('mf_tproperty')").Scan(&reg)
-	if reg != nil {
+	if tpropertyStored(r.Context()) {
 		rows, err := db.Query(r.Context(),
 			"SELECT name, ptype, coalesce(uom,''), coalesce(description,'') FROM mf_tproperty WHERE cid=$1 AND fid=$2 ORDER BY name",
 			cid, fid)
@@ -2147,9 +2157,7 @@ func deleteItem(w http.ResponseWriter, r *http.Request) {
 // purgeTProps deletes stored temporal properties matching the WHERE clause; it
 // is a no-op when no property has ever been stored (the table is absent).
 func purgeTProps(ctx context.Context, where string, args ...any) {
-	var reg *string
-	db.QueryRow(ctx, "SELECT to_regclass('mf_tproperty')").Scan(&reg)
-	if reg != nil {
+	if tpropertyStored(ctx) {
 		db.Exec(ctx, "DELETE FROM mf_tproperty WHERE "+where, args...)
 	}
 }
@@ -2360,9 +2368,7 @@ func deleteTProperty(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "invalid feature id")
 		return
 	}
-	var reg *string
-	db.QueryRow(r.Context(), "SELECT to_regclass('mf_tproperty')").Scan(&reg)
-	if reg == nil {
+	if !tpropertyStored(r.Context()) {
 		httpErr(w, 404, "unknown temporal property: "+name)
 		return
 	}

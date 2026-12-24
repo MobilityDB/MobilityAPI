@@ -8,6 +8,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -66,8 +67,21 @@ func parseFloatSeries(b []byte) []struct {
 	return out
 }
 
+// collectionShipTyped reports whether a collection's feature table carries a
+// `ship_type` column, by the portable column probe of #collectionGeneric.
+func collectionShipTyped(ctx context.Context, table string) bool {
+	rows, err := db.Query(ctx, "SELECT ship_type FROM "+ident(table)+" LIMIT 0")
+	if err != nil {
+		return false
+	}
+	rows.Close()
+	return true
+}
+
 // timeseries serves the fleet-wide average of the `speed` property, grouped by
 // ship type, over `step`-second buckets: {buckets:[epoch…], uom, series:{type:[avg|null…]}}.
+// A feature without a ship type, or of a collection without the column, is of
+// type Other.
 func timeseries(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	tbl, _, ok := collectionMeta(r.Context(), cid)
@@ -82,8 +96,14 @@ func timeseries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A collection whose features carry no ship type, as one without the
+	// column, puts every feature in the series of a missing type
+	typ := "'Other'"
+	if collectionShipTyped(r.Context(), tbl) {
+		typ = "COALESCE(s.ship_type, 'Other')"
+	}
 	rows, err := db.Query(r.Context(),
-		"SELECT COALESCE(s.ship_type, 'Other'), "+
+		"SELECT "+typ+", "+
 			"asMFJSON(tsample(p.vfloat, make_interval(secs => $2))) "+
 			"FROM "+ident(tbl)+" s JOIN mf_tproperty p ON p.cid = $1 AND p.fid = s.id AND p.name = 'speed'",
 		cid, step)

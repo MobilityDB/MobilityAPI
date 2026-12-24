@@ -66,6 +66,9 @@ type QuerySpec struct {
 	// Topic is the Kafka topic the query publishes its results to, none when
 	// empty (#publishToKafka)
 	Topic string
+	// Burst is the most results the query sends at once (#paceBurst); each
+	// subscriber buffers that many, and at least 32 (#subscribe)
+	Burst int
 }
 
 // Window is a continuous-query window (the Stream proposal). COUNT groups a fixed
@@ -335,7 +338,7 @@ func (cq *contQuery) pump() {
 }
 
 func (cq *contQuery) subscribe() chan Event {
-	ch := make(chan Event, 32)
+	ch := make(chan Event, max(32, cq.spec.Burst))
 	cq.mu.Lock()
 	if cq.stopped {
 		close(ch)
@@ -773,9 +776,21 @@ func streamQuery(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			b, _ := json.Marshal(ev)
-			fmt.Fprintf(w, "event: instant\ndata: %s\n\n", rfc3339In(string(b)))
+			// the results already queued go out with this one, in one flush
+			for n := len(ch); ; n-- {
+				b, _ := json.Marshal(ev)
+				fmt.Fprintf(w, "event: instant\ndata: %s\n\n", rfc3339In(string(b)))
+				if n == 0 {
+					break
+				}
+				if ev, ok = <-ch; !ok {
+					break
+				}
+			}
 			fl.Flush()
+			if !ok {
+				return
+			}
 		}
 	}
 }

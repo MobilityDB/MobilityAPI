@@ -134,6 +134,69 @@ func replayEvents(ctx context.Context, events []Event, interval time.Duration) <
 	return out
 }
 
+// eventTimes is the timestamp of each event.
+func eventTimes(events []Event) []time.Time {
+	times := make([]time.Time, len(events))
+	for i, ev := range events {
+		ts, _ := ev["datetime"].(string)
+		times[i], _ = time.Parse(time.RFC3339, rfc3339(ts))
+	}
+	return times
+}
+
+// paceBurst is the most events, in timestamp order, that #paceEvents sends in
+// one tick of the given interval at the given speed: those within the span of
+// timestamps the clock covers in two ticks, so a tick that fires late loses
+// none to a subscriber whose buffer it fills (#subscribe).
+func paceBurst(events []Event, interval time.Duration, speed float64) int {
+	times := eventTimes(events)
+	span := time.Duration(2 * float64(interval) * speed)
+	most, j := 0, 0
+	for i := range times {
+		for times[i].Sub(times[j]) > span {
+			j++
+		}
+		most = max(most, i-j+1)
+	}
+	return most
+}
+
+// paceEvents replays the events, in timestamp order, on the clock of their own
+// timestamps run speed times faster than the wall clock: every interval it
+// sends each event whose timestamp the clock has reached, and once the last is
+// sent it starts again from the first, until ctx ends. Beside #replayEvents,
+// which sends one event every interval whatever their timestamps.
+func paceEvents(ctx context.Context, events []Event, interval time.Duration, speed float64) <-chan Event {
+	times := eventTimes(events) // the timestamps #paceBurst also reads
+	out := make(chan Event)
+	go func() {
+		defer close(out)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		i, start := 0, time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				clock := times[0].Add(time.Duration(float64(now.Sub(start)) * speed))
+				for i < len(events) && !times[i].After(clock) {
+					select {
+					case out <- events[i]:
+					case <-ctx.Done():
+						return
+					}
+					i++
+				}
+				if i == len(events) {
+					i, start = 0, now
+				}
+			}
+		}
+	}()
+	return out
+}
+
 // postCollectionGeometryQuery registers a continuous query that streams the
 // positions of every moving feature of the collection.
 func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
@@ -148,10 +211,11 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		IntervalMs  int    `json:"intervalMs"`
-		Sample      int    `json:"sample"`
-		Aggregation string `json:"aggregation"`
-		Topic       string `json:"topic"`
+		IntervalMs  int     `json:"intervalMs"`
+		Sample      int     `json:"sample"`
+		Speed       float64 `json:"speed"`
+		Aggregation string  `json:"aggregation"`
+		Topic       string  `json:"topic"`
 	}
 	if r.Body != nil {
 		json.NewDecoder(r.Body).Decode(&body)
@@ -162,6 +226,10 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Sample < 0 {
 		httpErr(w, 400, "sample is a number of seconds, positive, or 0 for every instant")
+		return
+	}
+	if body.Speed < 0 {
+		httpErr(w, 400, "speed is the seconds of the positions played in a second, positive, or 0 for one position every interval")
 		return
 	}
 	interval := time.Duration(body.IntervalMs) * time.Millisecond
@@ -179,7 +247,14 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	qctx, qcancel := context.WithCancel(context.Background())
 	spec := QuerySpec{Kind: "collection", CID: cid, Interval: interval, Topic: body.Topic}
-	cq := streamReg.register(spec, nil, replayEvents(qctx, positions, interval), qcancel)
+	var events <-chan Event
+	if body.Speed > 0 {
+		spec.Burst = paceBurst(positions, interval, body.Speed)
+		events = paceEvents(qctx, positions, interval, body.Speed)
+	} else {
+		events = replayEvents(qctx, positions, interval)
+	}
+	cq := streamReg.register(spec, nil, events, qcancel)
 	writeJSON(w, 201, cqueryLink(r, cq))
 }
 

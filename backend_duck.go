@@ -41,6 +41,11 @@ func openDuck(dsn string) (Backend, error) {
 		}
 	}
 	connector, err := duckdb.NewConnector(path, func(execer driver.ExecerContext) error {
+		// Every connection in UTC, as #openBackend pins each PostgreSQL one, so
+		// asMFJSON writes the same datetimes over either engine
+		if _, err := execer.ExecContext(context.Background(), "SET TimeZone = 'UTC'", nil); err != nil {
+			return err
+		}
 		for _, e := range exts {
 			if _, err := execer.ExecContext(context.Background(), "LOAD '"+e+"'", nil); err != nil {
 				return err

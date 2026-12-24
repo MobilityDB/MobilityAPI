@@ -102,8 +102,8 @@ func trajectories(w http.ResponseWriter, r *http.Request) {
 	tx.Exec(r.Context(), "SET LOCAL datestyle = 'ISO, YMD'")
 
 	rows, err := tx.Query(r.Context(),
-		"SELECT id, asMFJSON("+inWGS84(collectionType(r.Context(), tbl), "tsample(trip, make_interval(secs => $1))")+") "+
-			"FROM "+ident(tbl)+" WHERE numInstants(tsample(trip, make_interval(secs => $1))) > 1 ORDER BY id",
+		"SELECT id, asMFJSON("+inWGS84(collectionType(r.Context(), tbl), "tsample(trip, $1 * INTERVAL '1' SECOND)")+") "+
+			"FROM "+ident(tbl)+" WHERE numInstants(tsample(trip, $1 * INTERVAL '1' SECOND)) > 1 ORDER BY id",
 		sample)
 	if err != nil {
 		httpErr(w, 500, err.Error())

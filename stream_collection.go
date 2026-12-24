@@ -23,9 +23,10 @@ type featurePositions struct {
 	positions []Event
 }
 
-// mergePositions tags each position with the identifier of its feature and
-// orders all of them by timestamp, the positions of one instant by feature
-// identifier. A position whose timestamp does not parse is dropped.
+// mergePositions tags each position with the identifier of its feature, keeps
+// the number of its sequence, and orders all of them by timestamp, the
+// positions of one instant by feature identifier. A position whose timestamp
+// does not parse is dropped.
 func mergePositions(feats []featurePositions) []Event {
 	type timed struct {
 		t  time.Time
@@ -41,7 +42,8 @@ func mergePositions(feats []featurePositions) []Event {
 				continue
 			}
 			all = append(all, timed{t, f.id,
-				Event{"id": f.id, "datetime": ts, "coordinates": p["coordinates"]}})
+				Event{"id": f.id, "datetime": ts, "coordinates": p["coordinates"],
+					"sequence": p["sequence"]}})
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {

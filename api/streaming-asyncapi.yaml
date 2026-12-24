@@ -219,7 +219,7 @@ components:
       contentType: application/json
       payload:
         type: object
-        required: [datetime, coordinates]
+        required: [datetime, coordinates, sequence]
         properties:
           datetime: { type: string }
           coordinates:
@@ -227,13 +227,19 @@ components:
             items: { type: number }
             minItems: 2
             maxItems: 3
+          sequence:
+            type: integer
+            minimum: 1
+            description: >-
+              the number of the sequence of the feature the position belongs
+              to, from 1; a client draws no path between two sequences
     collectionPosition:
       name: collectionPosition
       title: Position of a moving feature of a collection
       contentType: application/json
       payload:
         type: object
-        required: [id, datetime, coordinates]
+        required: [id, datetime, coordinates, sequence]
         properties:
           id: { type: integer, description: the identifier of the feature }
           datetime: { type: string }
@@ -242,3 +248,9 @@ components:
             items: { type: number }
             minItems: 2
             maxItems: 3
+          sequence:
+            type: integer
+            minimum: 1
+            description: >-
+              the number of the sequence of the feature the position belongs
+              to, from 1; a client draws no path between two sequences

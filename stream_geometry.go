@@ -82,13 +82,15 @@ func answeredAggregations(m map[string]string) string {
 
 // parsePositionsMFJSON extracts the (timestamp, coordinates) positions from a
 // MovingPoint MF-JSON document, handling both the flat form and a sequence set.
+// Each position carries the number of its sequence, from 1, so a client draws
+// no path across the gap between two sequences; the flat form is sequence 1.
 func parsePositionsMFJSON(b []byte) ([]Event, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
 	var out []Event
-	collect := func(m map[string]any) {
+	collect := func(m map[string]any, seq int) {
 		dts, _ := m["datetimes"].([]any)
 		coords, _ := m["coordinates"].([]any)
 		n := len(dts)
@@ -97,17 +99,17 @@ func parsePositionsMFJSON(b []byte) ([]Event, error) {
 		}
 		for i := 0; i < n; i++ {
 			ts, _ := dts[i].(string)
-			out = append(out, Event{"datetime": ts, "coordinates": coords[i]})
+			out = append(out, Event{"datetime": ts, "coordinates": coords[i], "sequence": seq})
 		}
 	}
 	if seqs, ok := doc["sequences"].([]any); ok {
-		for _, s := range seqs {
+		for i, s := range seqs {
 			if m, ok := s.(map[string]any); ok {
-				collect(m)
+				collect(m, i+1)
 			}
 		}
 	} else {
-		collect(doc)
+		collect(doc, 1)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("temporal geometry has no positions to stream")

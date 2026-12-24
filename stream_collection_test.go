@@ -13,27 +13,29 @@ import (
 )
 
 // mergePositions orders the positions of every feature by timestamp, those of
-// one instant by feature identifier, each tagged with its feature.
+// one instant by feature identifier, each tagged with its feature and keeping
+// its sequence.
 func TestMergePositions(t *testing.T) {
-	pos := func(ts string, x float64) Event {
-		return Event{"datetime": ts, "coordinates": []any{x, 0.0}}
+	pos := func(ts string, x float64, seq int) Event {
+		return Event{"datetime": ts, "coordinates": []any{x, 0.0}, "sequence": seq}
 	}
 	got := mergePositions([]featurePositions{
-		{2, []Event{pos("2026-01-01T08:00:00Z", 20), pos("2026-01-01T08:20:00Z", 21)}},
-		{1, []Event{pos("2026-01-01T08:00:00Z", 10), pos("2026-01-01T08:10:00Z", 11),
-			pos("not a timestamp", 99)}},
+		{2, []Event{pos("2026-01-01T08:00:00Z", 20, 1), pos("2026-01-01T08:20:00Z", 21, 2)}},
+		{1, []Event{pos("2026-01-01T08:00:00Z", 10, 1), pos("2026-01-01T08:10:00Z", 11, 1),
+			pos("not a timestamp", 99, 1)}},
 	})
 	want := []struct {
-		id int
-		x  float64
-	}{{1, 10}, {2, 20}, {1, 11}, {2, 21}}
+		id  int
+		x   float64
+		seq int
+	}{{1, 10, 1}, {2, 20, 1}, {1, 11, 1}, {2, 21, 2}}
 	if len(got) != len(want) {
 		t.Fatalf("merged %d positions, want %d: %v", len(got), len(want), got)
 	}
 	for i, w := range want {
 		c, _ := got[i]["coordinates"].([]any)
-		if got[i]["id"] != w.id || len(c) != 2 || c[0] != w.x {
-			t.Errorf("position %d = %v, want feature %d at x %v", i, got[i], w.id, w.x)
+		if got[i]["id"] != w.id || len(c) != 2 || c[0] != w.x || got[i]["sequence"] != w.seq {
+			t.Errorf("position %d = %v, want feature %d at x %v in sequence %d", i, got[i], w.id, w.x, w.seq)
 		}
 	}
 }
@@ -119,6 +121,9 @@ func TestLiveCollectionPositions(t *testing.T) {
 	for i, ev := range evs {
 		if got := eventAt(ev); got != want[i] {
 			t.Errorf("event %d = %s (%v), want %s", i, got, ev, want[i])
+		}
+		if ev["sequence"] != 1 {
+			t.Errorf("event %d is in sequence %v, want 1 (each trip is one sequence)", i, ev["sequence"])
 		}
 		c, _ := ev["coordinates"].([]any)
 		if len(c) < 2 {

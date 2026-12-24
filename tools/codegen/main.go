@@ -93,15 +93,16 @@ type serialization struct {
 }
 
 // featureFunctions are the SQL functions the tier applies to a feature's
-// temporal geometry (the trip column). Which of them MobilityDB declares over a
-// temporal type decides what a collection of that type can answer, so the
-// generator records it per type, and trip_functions_test.go holds this list to
-// the functions the tier's SQL calls.
+// temporal geometry (the trip column), and the constructor from coordinates of
+// the box it tests that geometry against (stboxX, the box of a bbox query).
+// Which of them MobilityDB declares over a temporal type decides what a
+// collection of that type can answer, so the generator records it per type, and
+// trip_functions_test.go holds this list to the functions the tier's SQL calls.
 var featureFunctions = []string{
 	"appendInstant", "asBinary", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength",
 	"deleteTime", "eDwithin", "eIntersects", "eOverlaps", "extent", "getTime", "interp", "merge", "numInstants",
 	"numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID",
-	"speed", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample",
+	"speed", "stboxX", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample",
 }
 
 // typeFunctions answers, per temporal type, the featureFunctions MobilityDB
@@ -110,15 +111,15 @@ var featureFunctions = []string{
 // catalog by the functions' own metadata alone, here their SQL signatures; a
 // signature carries its own sqlName where it differs from the function's sqlfn.
 func typeFunctions(fns []function, aggs, comps []sqlSignature, types map[string]temporalType) map[string][]string {
-	wanted := map[string]bool{}
+	wanted, listed, boxes := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, n := range featureFunctions {
-		wanted[n] = true
+		wanted[n], listed[n] = true, true
 	}
 	// The box of a feature's temporal geometry is built by the constructor its
 	// type's bounding box names (stbox(trip), tpcbox(trip) for a point cloud).
 	for _, t := range types {
 		if t.Box != "" {
-			wanted[t.Box] = true
+			wanted[t.Box], boxes[t.Box] = true, true
 		}
 	}
 	have := map[string]map[string]bool{}
@@ -141,6 +142,11 @@ func typeFunctions(fns []function, aggs, comps []sqlSignature, types map[string]
 			}
 			if t, ok := have[s.Args[0]]; ok && wanted[name] {
 				t[name] = true
+			}
+			// A constructor of a box from coordinates (stboxX) takes no value of
+			// a type the tier reads, so it is recorded under the box it answers.
+			if _, arg := have[s.Args[0]]; !arg && listed[name] && boxes[s.Ret] {
+				have[s.Ret][name] = true
 			}
 			if s.Args[0] == "text" && strings.HasSuffix(name, "FromMFJSON") {
 				if t, ok := have[strings.TrimSuffix(name, "FromMFJSON")]; ok {
@@ -649,7 +655,8 @@ var temporalTypes = []TemporalType{
 		fmt.Fprintf(&b, "\t%q: %#v,\n", n, funcs[n])
 	}
 	b.WriteString("}\n\n// featureFunctions are the SQL functions the tier applies to a feature's\n" +
-		"// temporal geometry, the set each TemporalType's Funcs is read from.\n" +
+		"// temporal geometry and the constructor of the box it tests it against, the\n" +
+		"// set each TemporalType's Funcs is read from.\n" +
 		"var featureFunctions = ")
 	fmt.Fprintf(&b, "%#v\n", featureFunctions)
 	b.WriteString(`

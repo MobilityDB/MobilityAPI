@@ -207,7 +207,7 @@ func edrFeatureCondition(ctx context.Context, query, tbl, typ string, srid int,
 			cube = bbox
 			break
 		}
-		geom = "ST_MakeEnvelope($1, $2, $3, $4, 4326)"
+		geom = "CAST(stboxX($1, $2, $3, $4, 4326) AS geometry)"
 		args = []any{bbox[0], bbox[1], bbox[2], bbox[3]}
 	default:
 		if coords == "" {

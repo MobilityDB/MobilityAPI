@@ -81,6 +81,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "tgeogpoint",
       "timeSpan",
       "trajectory",
@@ -108,6 +109,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -125,6 +127,7 @@
       "numBands",
       "rasterUnion",
       "stbox",
+      "stboxX",
       "transform"
     ]
   },
@@ -146,6 +149,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "tgeogpoint",
       "timeSpan",
       "trajectory",
@@ -162,7 +166,7 @@
       "atTime",
       "eIntersects",
       "eOverlaps",
-      "stbox"
+      "stboxX"
     ]
   },
   {
@@ -202,6 +206,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -219,6 +224,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -236,6 +242,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -253,6 +260,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -270,6 +278,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -287,6 +296,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -300,7 +310,7 @@
       "atTime",
       "eIntersects",
       "eOverlaps",
-      "stbox"
+      "stboxX"
     ]
   },
   {
@@ -529,6 +539,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "timeSpan",
       "transform"
     ]
@@ -551,6 +562,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "tgeogpoint",
       "timeSpan",
       "trajectory",
@@ -644,6 +656,7 @@
       "rasterUnion",
       "rasterValue",
       "stbox",
+      "stboxX",
       "tgeogpoint",
       "timeSpan",
       "trajectory",

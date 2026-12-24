@@ -864,12 +864,18 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 				": MobilityDB states no eIntersects over it")
 		} else {
 			n := len(args)
-			env := "ST_MakeEnvelope($" + itoa(n+1) + ",$" + itoa(n+2) + ",$" + itoa(n+3) + ",$" + itoa(n+4) + ",$" + itoa(n+5) + ")"
+			// The bbox as the stbox of MEOS, which every engine constructs alike,
+			// and as its polygon where the predicate reads a geometry. The SRID is
+			// cast to the integer the constructor declares, since database/sql
+			// hands DuckDB every Go integer as a BIGINT, which DuckDB narrows to
+			// no INTEGER parameter on its own
+			box := "stboxX($" + itoa(n+1) + ",$" + itoa(n+2) + ",$" + itoa(n+3) + ",$" + itoa(n+4) +
+				",CAST($" + itoa(n+5) + " AS integer))"
 			// The box test on the index applies where the type's box is an stbox;
 			// a type boxed otherwise (a point cloud's tpcbox) is tested exactly alone
-			test := "eintersects(trip, " + env + ")"
+			test := "eintersects(trip, CAST(" + box + " AS geometry))"
 			if t := temporalTypeByName[typ]; t == nil || t.Box == "stbox" {
-				test = "trip && stbox(" + env + ") AND " + test
+				test = "trip && " + box + " AND " + test
 			}
 			add(test, f[0], f[1], f[2], f[3], srid)
 		}

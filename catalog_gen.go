@@ -62,15 +62,16 @@ var temporalTypes = []TemporalType{
 // boxFunctions are, per bounding box type of a temporal type, the
 // featureFunctions MobilityDB declares over that box.
 var boxFunctions = map[string][]string{
-	"stbox":    []string{"asBinary", "asHexWKB", "eOverlaps", "extent", "setSRID", "timeSpan", "transform"},
+	"stbox":    []string{"asBinary", "asHexWKB", "eOverlaps", "extent", "setSRID", "stboxX", "timeSpan", "transform"},
 	"tbox":     []string{"asBinary", "asHexWKB", "eOverlaps", "extent", "timeSpan"},
 	"tpcbox":   []string{"asBinary", "asHexWKB", "eOverlaps", "extent", "stbox", "transform"},
 	"tstzspan": []string{"asBinary", "asHexWKB", "eOverlaps", "extent", "stbox", "tbox"},
 }
 
 // featureFunctions are the SQL functions the tier applies to a feature's
-// temporal geometry, the set each TemporalType's Funcs is read from.
-var featureFunctions = []string{"appendInstant", "asBinary", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength", "deleteTime", "eDwithin", "eIntersects", "eOverlaps", "extent", "getTime", "interp", "merge", "numInstants", "numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID", "speed", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample"}
+// temporal geometry and the constructor of the box it tests it against, the
+// set each TemporalType's Funcs is read from.
+var featureFunctions = []string{"appendInstant", "asBinary", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength", "deleteTime", "eDwithin", "eIntersects", "eOverlaps", "extent", "getTime", "interp", "merge", "numInstants", "numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID", "speed", "stboxX", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample"}
 
 // temporalTypeByName indexes temporalTypes by the MEOS type name.
 var temporalTypeByName = func() map[string]*TemporalType {

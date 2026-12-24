@@ -863,7 +863,7 @@ func coverageData(ctx context.Context, src coverageSource, period string, cr cov
 		geom := "CAST(stbox(r) AS geometry)"
 		if cr.bbox != nil {
 			args = append(args, cr.bbox[0], cr.bbox[1], cr.bbox[2], cr.bbox[3])
-			geom = "CAST(transform(stbox(ST_MakeEnvelope($2, $3, $4, $5, 4326)), SRID(r)) AS geometry)"
+			geom = "CAST(transform(stboxX($2, $3, $4, $5, 4326), SRID(r)) AS geometry)"
 		} else if cr.region != "" {
 			args = append(args, cr.regionArg)
 			geom = cr.region

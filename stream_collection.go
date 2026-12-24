@@ -66,7 +66,7 @@ func collectionPositions(ctx context.Context, cid string, sample int) ([]Event, 
 	trip := "trip"
 	var args []any
 	if sample > 0 {
-		trip = "tsample(trip, make_interval(secs => $1))"
+		trip = "tsample(trip, $1 * INTERVAL '1' SECOND)"
 		args = append(args, sample)
 	}
 	// Pin UTC/ISO so asMFJSON writes RFC 3339 datetimes whatever the locale of

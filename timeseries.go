@@ -104,7 +104,7 @@ func timeseries(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := db.Query(r.Context(),
 		"SELECT "+typ+", "+
-			"asMFJSON(tsample(p.vfloat, make_interval(secs => $2))) "+
+			"asMFJSON(tsample(p.vfloat, $2 * INTERVAL '1' SECOND)) "+
 			"FROM "+ident(tbl)+" s JOIN mf_tproperty p ON p.cid = $1 AND p.fid = s.id AND p.name = 'speed'",
 		cid, step)
 	if err != nil {

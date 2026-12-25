@@ -80,6 +80,18 @@ func operatorCall(op, left, right, a, b string) string {
 	return a + " " + op + " " + b
 }
 
+// castCall writes the cast of x, of the SQL type from, to the SQL type to as the
+// function MobilityDB declares the cast with (castFns, generated as #operatorFns
+// is: the cast of an stbox to a geometry is geometry(stbox)), which every engine
+// reads, as Spark's CAST holds none of MobilityDB's types. A cast MobilityDB
+// declares with no function is written as the cast.
+func castCall(x, from, to string) string {
+	if fn := castFns[[2]string{from, to}]; fn != "" {
+		return sqlFn(fn, from) + "(" + x + ")"
+	}
+	return "CAST(" + x + " AS " + to + ")"
+}
+
 // openBackend selects the engine from the DSN scheme. Today every DSN is
 // PostgreSQL/MobilityDB; the scheme switch is where MobilityDuck plugs in.
 func openBackend(dsn string) (Backend, error) {

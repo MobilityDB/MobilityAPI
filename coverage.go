@@ -860,10 +860,10 @@ func coverageData(ctx context.Context, src coverageSource, period string, cr cov
 		if err := needRaster(src.Type, "clip"); err != nil {
 			return nil, nil, 0, err
 		}
-		geom := "CAST(" + sqlFn("stbox", src.Type) + "(r) AS geometry)"
+		geom := castCall(sqlFn("stbox", src.Type)+"(r)", "stbox", "geometry")
 		if cr.bbox != nil {
 			args = append(args, cr.bbox[0], cr.bbox[1], cr.bbox[2], cr.bbox[3])
-			geom = "CAST(" + sqlFn("transform", "stbox") + "(stboxX($2, $3, $4, $5, 4326), SRID(r)) AS geometry)"
+			geom = castCall(sqlFn("transform", "stbox")+"(stboxX($2, $3, $4, $5, 4326), SRID(r))", "stbox", "geometry")
 		} else if cr.region != "" {
 			args = append(args, cr.regionArg)
 			geom = cr.region

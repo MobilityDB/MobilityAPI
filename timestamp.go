@@ -30,6 +30,18 @@ var pgTimestampLayouts = []string{
 	"2006-01-02T15:04:05.999999Z07:00",
 }
 
+// utcTimestampText is a Backend whose engine writes the text of a timestamp without
+// its offset, in the zone of its session, which the backend pins to UTC: Spark casts
+// a timestamp to a string as 2026-01-01 09:00:00 (#sparkBackend).
+type utcTimestampText interface{ writesTimestampTextInUTC() }
+
+// utcTimestampLayouts are the shapes such an engine writes a timestamp in: a space or
+// a 'T' separator and optional fractional seconds, with no offset.
+var utcTimestampLayouts = []string{
+	"2006-01-02 15:04:05.999999",
+	"2006-01-02T15:04:05.999999",
+}
+
 // rfc3339Layout writes an instant with the 'T' separator, its fractional seconds
 // when it has any, and its offset in hours and minutes as the backend stated it:
 // a UTC instant reads +00:00, as MobilityDB's MF-JSON writes it.
@@ -47,6 +59,15 @@ func rfc3339(s string) string {
 	for _, layout := range pgTimestampLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.Format(rfc3339Layout)
+		}
+	}
+	// A timestamp without its offset is read in UTC only from an engine whose
+	// session the backend pins to UTC; from any other it stays as it stands
+	if _, ok := db.(utcTimestampText); ok {
+		for _, layout := range utcTimestampLayouts {
+			if t, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
+				return t.Format(rfc3339Layout)
+			}
 		}
 	}
 	return s

@@ -72,6 +72,29 @@ func TestOperatorCall(t *testing.T) {
 	}
 }
 
+// TestCastCall holds castCall to the function the catalog states a cast is
+// declared with, on every engine alike, as #TestOperatorCall holds operatorCall.
+func TestCastCall(t *testing.T) {
+	prev := db
+	defer func() { db = prev }()
+	cases := []struct{ from, to, want string }{
+		{"stbox", "geometry", "geometry(x)"},
+		{"stbox", "geography", "geography(x)"},
+		{"tgeompoint", "stbox", "stbox(x)"},
+		{"stbox", "tstzspan", "timeSpan(x)"},
+		// a cast MobilityDB declares with no function is written as the cast
+		{"geometry", "geography", "CAST(x AS geography)"},
+	}
+	for _, be := range []Backend{&fakeBackend{}, &oneNameBackend{}} {
+		db = be
+		for _, c := range cases {
+			if got := castCall("x", c.from, c.to); got != c.want {
+				t.Errorf("castCall(x, %q, %q) over %T = %q, want %q", c.from, c.to, be, got, c.want)
+			}
+		}
+	}
+}
+
 func TestInlineParams(t *testing.T) {
 	got := inlineParams("WHERE id=$1 AND name=$2 AND k=$10", []any{int64(7), "O'Hara", 1, 2, 3, 4, 5, 6, 7, 42})
 	want := "WHERE id=7 AND name='O''Hara' AND k=42"

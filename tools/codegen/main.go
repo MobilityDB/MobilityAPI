@@ -41,6 +41,20 @@ type catalog struct {
 	Aggregates    []sqlSignature          `json:"aggregates"`
 	Compositions  []sqlSignature          `json:"compositions"`
 	Structs       []cStruct               `json:"structs"`
+	Casts         []sqlCast               `json:"sqlCasts"`
+}
+
+// sqlCast is one SQL cast MobilityDB declares: its source and target types, and
+// the SQL function it is declared with, where it is declared with one.
+type sqlCast struct {
+	Source   string       `json:"source"`
+	Target   string       `json:"target"`
+	Function *sqlFunction `json:"sqlFunction"`
+}
+
+// sqlFunction is the SQL function a cast is declared with, by its name.
+type sqlFunction struct {
+	Name string `json:"name"`
 }
 
 // function is the part of a catalog function entry the tables read: the C
@@ -186,6 +200,29 @@ func operatorFunctions(fns []function) (map[string]map[[2]string]string, error) 
 		if len(m[o]) == 0 {
 			return nil, fmt.Errorf("no SQL signature backs the operator %s", o)
 		}
+	}
+	return m, nil
+}
+
+// castFunctions answers, per pair of source and target types, the SQL name of the
+// function MobilityDB declares a cast with: geometry over an stbox for the cast
+// of an stbox to a geometry. A cast declared with no function (the cast of a
+// type to its binary-equal twin) is not in the answer.
+func castFunctions(casts []sqlCast) (map[[2]string]string, error) {
+	m := map[[2]string]string{}
+	for _, c := range casts {
+		if c.Function == nil || c.Function.Name == "" {
+			continue
+		}
+		pair := [2]string{c.Source, c.Target}
+		if prev, ok := m[pair]; ok && prev != c.Function.Name {
+			return nil, fmt.Errorf("the cast of %s to %s is declared with two functions, %s and %s",
+				pair[0], pair[1], prev, c.Function.Name)
+		}
+		m[pair] = c.Function.Name
+	}
+	if len(m) == 0 {
+		return nil, fmt.Errorf("no SQL cast is declared with a function")
 	}
 	return m, nil
 }
@@ -484,9 +521,14 @@ func main() {
 		fail(fmt.Errorf("%s: %w", *path, err))
 	}
 
+	casts, err := castFunctions(c.Casts)
+	if err != nil {
+		fail(fmt.Errorf("%s: %w", *path, err))
+	}
+
 	regions := relationRegions(c.Functions, c.Compositions, c.TemporalTypes)
 	src, err := render(c.TemporalTypes, typeFunctions(c.Functions, c.Aggregates, c.Compositions, c.TemporalTypes),
-		regions, ops, raster, alt, opFns)
+		regions, ops, raster, alt, opFns, casts)
 	if err != nil {
 		fail(err)
 	}
@@ -684,7 +726,7 @@ func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, boo
 // alternative names of the SQL functions (#altNames).
 func render(types map[string]temporalType, funcs map[string][]string, regions map[string][]string, ops []mathOperation,
 	raster map[string][]string, alt map[string]map[string]string,
-	opFns map[string]map[[2]string]string) ([]byte, error) {
+	opFns map[string]map[[2]string]string, casts map[[2]string]string) ([]byte, error) {
 	names := make([]string, 0, len(types))
 	for name := range types {
 		names = append(names, name)
@@ -880,6 +922,25 @@ var operatorFns = map[string]map[[2]string]string{
 			fmt.Fprintf(&b, "\t\t{%q, %q}: %q,\n", p[0], p[1], opFns[o][p])
 		}
 		b.WriteString("\t},\n")
+	}
+	b.WriteString(`}
+
+// castFns are, per pair of source and target types, the SQL name of the function
+// MobilityDB declares the cast with (#castCall).
+var castFns = map[[2]string]string{
+`)
+	cpairs := make([][2]string, 0, len(casts))
+	for p := range casts {
+		cpairs = append(cpairs, p)
+	}
+	sort.Slice(cpairs, func(i, j int) bool {
+		if cpairs[i][0] != cpairs[j][0] {
+			return cpairs[i][0] < cpairs[j][0]
+		}
+		return cpairs[i][1] < cpairs[j][1]
+	})
+	for _, p := range cpairs {
+		fmt.Fprintf(&b, "\t{%q, %q}: %q,\n", p[0], p[1], casts[p])
 	}
 	b.WriteString("}\n")
 	return format.Source(b.Bytes())

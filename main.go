@@ -874,7 +874,7 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 				",CAST($" + itoa(n+5) + " AS integer))"
 			// The box test on the index applies where the type's box is an stbox;
 			// a type boxed otherwise (a point cloud's tpcbox) is tested exactly alone
-			test := "eintersects(trip, CAST(" + box + " AS geometry))"
+			test := "eintersects(trip, " + castCall(box, "stbox", "geometry") + ")"
 			if t := temporalTypeByName[typ]; t == nil || t.Box == "stbox" {
 				test = operatorCall("&&", typ, "stbox", "trip", box) + " AND " + test
 			}

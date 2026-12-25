@@ -46,6 +46,26 @@ type Backend interface {
 	Close()
 }
 
+// oneFunctionPerName is a Backend whose engine holds one function per name, so
+// it calls a function by the alternative name the catalog states where the engine
+// cannot hold the SQL name (#sparkBackend: Spark's own transform(array, lambda)
+// holds transform).
+type oneFunctionPerName interface{ holdsOneFunctionPerName() }
+
+// sqlFn is the name the tier calls the SQL function fn by, over a first argument
+// of the SQL type arg, on the engine it serves: fn itself, as MobilityDB and
+// MobilityDuck hold it, or on an engine holding one function per name the name the
+// catalog states for it (altSQLNames, generated as #temporalTypes is: transform
+// over an stbox is stboxTransform there).
+func sqlFn(fn, arg string) string {
+	if _, ok := db.(oneFunctionPerName); ok {
+		if a := altSQLNames[fn][arg]; a != "" {
+			return a
+		}
+	}
+	return fn
+}
+
 // openBackend selects the engine from the DSN scheme. Today every DSN is
 // PostgreSQL/MobilityDB; the scheme switch is where MobilityDuck plugs in.
 func openBackend(dsn string) (Backend, error) {

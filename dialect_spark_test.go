@@ -16,6 +16,38 @@ func TestRewriteSparkSQL(t *testing.T) {
 	}
 }
 
+// oneNameBackend is #fakeBackend on an engine holding one function per name, as
+// #sparkBackend is.
+type oneNameBackend struct{ fakeBackend }
+
+func (oneNameBackend) holdsOneFunctionPerName() {}
+
+func TestSqlFn(t *testing.T) {
+	prev := db
+	defer func() { db = prev }()
+	cases := []struct{ fn, arg, pg, spark string }{
+		{"transform", "stbox", "transform", "stboxTransform"},
+		{"transform", "tgeompoint", "transform", "geoTransform"},
+		{"transform", "geometry", "transform", "geoTransform"},
+		{"stbox", "raster", "stbox", "rasterStbox"},
+		{"merge", "tgeompoint", "merge", "temporalMerge"},
+		{"cumulativeLength", "tgeompoint", "cumulativeLength", "geoCumulativeLength"},
+		// a function the catalog does not rename keeps its name on every engine
+		{"speed", "tgeompoint", "speed", "speed"},
+		{"stbox", "geometry", "stbox", "stbox"},
+	}
+	for _, c := range cases {
+		db = &fakeBackend{}
+		if got := sqlFn(c.fn, c.arg); got != c.pg {
+			t.Errorf("sqlFn(%q, %q) over MobilityDB = %q, want %q", c.fn, c.arg, got, c.pg)
+		}
+		db = &oneNameBackend{}
+		if got := sqlFn(c.fn, c.arg); got != c.spark {
+			t.Errorf("sqlFn(%q, %q) over Spark = %q, want %q", c.fn, c.arg, got, c.spark)
+		}
+	}
+}
+
 func TestInlineParams(t *testing.T) {
 	got := inlineParams("WHERE id=$1 AND name=$2 AND k=$10", []any{int64(7), "O'Hara", 1, 2, 3, 4, 5, 6, 7, 42})
 	want := "WHERE id=7 AND name='O''Hara' AND k=42"

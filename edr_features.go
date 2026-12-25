@@ -81,7 +81,7 @@ func edrGeodetic(typ, expr string) (string, bool) {
 	}
 	if t.Base == "geometry" && typeHas(typ, "tgeogpoint") && typeHas(typ, "transform") &&
 		typeHas("tgeogpoint", "eDwithin") {
-		return "tgeogpoint(transform(" + expr + ", 4326))", true
+		return "tgeogpoint(" + sqlFn("transform", typ) + "(" + expr + ", 4326))", true
 	}
 	return "", false
 }
@@ -267,7 +267,7 @@ func edrFeatureCondition(ctx context.Context, query, tbl, typ string, srid int,
 			return "CAST(" + g + " AS geography)"
 		}
 		args = append(args, srid)
-		return "transform(" + g + ", $" + itoa(len(args)) + ")"
+		return sqlFn("transform", "geometry") + "(" + g + ", $" + itoa(len(args)) + ")"
 	}
 	// The box test the index answers, where the type's box is an stbox; a type
 	// boxed otherwise (a point cloud's tpcbox) is tested exactly alone

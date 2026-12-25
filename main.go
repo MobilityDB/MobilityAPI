@@ -563,7 +563,7 @@ func featureCollectionDescription(ctx context.Context, cid string) (map[string]a
 	// schema fixes) is stated only where it is in WGS 84 already.
 	box := "extent(trip)"
 	if boxHas(typ, "transform") {
-		box = "transform(extent(trip), 4326)"
+		box = sqlFn("transform", "stbox") + "(extent(trip), 4326)"
 	} else if srid != 4326 {
 		srid = 0
 	}
@@ -1516,12 +1516,14 @@ func tgSequenceQuery(w http.ResponseWriter, r *http.Request) {
 	// collection whose type MobilityDB states that function over.
 	spec := tProps[q]
 	fn := spec.expr[:strings.Index(spec.expr, "(")]
-	if typ := collectionType(r.Context(), r.PathValue("cid")); !typeHas(typ, fn) {
+	typ := collectionType(r.Context(), r.PathValue("cid"))
+	if !typeHas(typ, fn) {
 		httpErr(w, 400, q+" is not defined for a collection of "+typ+": MobilityDB states no "+fn+" over it")
 		return
 	}
-	// Address the temporal primitive geometry by its sequence index.
-	spec.expr = strings.Replace(spec.expr, "trip", "sequenceN(trip, "+itoa(tg)+")", 1)
+	// Address the temporal primitive geometry by its sequence index, calling the
+	// function by the name the engine holds it under (#sqlFn).
+	spec.expr = sqlFn(fn, typ) + strings.Replace(spec.expr[len(fn):], "trip", "sequenceN(trip, "+itoa(tg)+")", 1)
 	writeTemporalProperty(w, r, tbl, q, spec)
 }
 
@@ -2189,7 +2191,7 @@ func postTgSequence(w http.ResponseWriter, r *http.Request) {
 	}
 	read, usesSRID := tripReader(typ, 2, 3)
 	ct, err := db.Exec(r.Context(),
-		"UPDATE "+ident(tbl)+" SET trip=merge(trip, "+read+") WHERE id=$1",
+		"UPDATE "+ident(tbl)+" SET trip="+sqlFn("merge", typ)+"(trip, "+read+") WHERE id=$1",
 		withSRID([]any{fid, tgText, srid}, usesSRID)...)
 	if err != nil {
 		if strings.Contains(err.Error(), "overlap") {
@@ -2343,7 +2345,7 @@ func postTPropertyValues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ct, e := db.Exec(r.Context(),
-		"UPDATE mf_tproperty SET "+tt.col+"=merge("+tt.col+", "+tt.cast+"FromMFJSON($4)) WHERE cid=$1 AND fid=$2 AND name=$3",
+		"UPDATE mf_tproperty SET "+tt.col+"="+sqlFn("merge", tt.cast)+"("+tt.col+", "+tt.cast+"FromMFJSON($4)) WHERE cid=$1 AND fid=$2 AND name=$3",
 		cid, fid, name, mfjson)
 	if e != nil {
 		if strings.Contains(e.Error(), "overlap") || strings.Contains(e.Error(), "common timestamp") {

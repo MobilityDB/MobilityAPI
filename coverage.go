@@ -790,8 +790,11 @@ func getCoverage(w http.ResponseWriter, r *http.Request) {
 	nbands := 1
 	if rasterHas(src.Type, "numBands") {
 		if err := db.QueryRow(r.Context(), "SELECT numBands("+ident(src.Raster)+") FROM "+
-			ident(src.Table)+" LIMIT 1").Scan(&nbands); err != nil {
+			ident(src.Table)+" LIMIT 1").Scan(&nbands); errors.Is(err, ErrNoRows) {
 			httpErr(w, 404, "the raster collection "+cid+" holds no raster")
+			return
+		} else if err != nil {
+			httpErr(w, 500, err.Error())
 			return
 		}
 	}

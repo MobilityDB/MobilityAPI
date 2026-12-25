@@ -1031,8 +1031,12 @@ func getItem(w http.ResponseWriter, r *http.Request) {
 		serr = db.QueryRow(r.Context(), sql, fid).Scan(&id, &mmsi, &name, &bx[0], &bx[1], &bx[2], &bx[3], &tmin, &tmax, &tgeom, &geom)
 		props = typedProps(mmsi, name)
 	}
-	if serr != nil {
+	if errors.Is(serr, ErrNoRows) {
 		httpErr(w, 404, "feature not found")
+		return
+	}
+	if serr != nil {
+		httpErr(w, 500, serr.Error())
 		return
 	}
 	var geomJSON []byte
@@ -1641,8 +1645,11 @@ func listTProperties(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var one int
-	if err := db.QueryRow(r.Context(), "SELECT 1 FROM "+ident(tbl)+" WHERE id=$1", fid).Scan(&one); err != nil {
+	if err := db.QueryRow(r.Context(), "SELECT 1 FROM "+ident(tbl)+" WHERE id=$1", fid).Scan(&one); errors.Is(err, ErrNoRows) {
 		httpErr(w, 404, "feature not found")
+		return
+	} else if err != nil {
+		httpErr(w, 500, err.Error())
 		return
 	}
 	base := r.URL.Path

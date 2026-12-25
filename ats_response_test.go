@@ -299,3 +299,29 @@ func TestATSTGSequenceTypeContradiction(t *testing.T) {
 		}
 	})
 }
+
+// A feature the collection does not hold is absent (404); a query of a feature the
+// engine fails is the engine's error (500), never an absent feature, as
+// #tgSequenceQuery answers the two apart.
+func TestATSFeatureAbsentIsNotAFailedQuery(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		row  [][]any
+		want int
+	}{
+		{"absent", nil, 404},
+		// one value where the item query reads eleven: the scan fails as a failed
+		// query does
+		{"failed", [][]any{{1}}, 500},
+	} {
+		f := atsCollectionsBackend()
+		if c.row != nil {
+			f.answers = append([]fakeAnswer{{match: "asMFJSON(g)", rows: c.row}}, f.answers...)
+		}
+		withBackend(f, func() {
+			if rec := atsDo(t, newMux(), "GET", "/collections/ships/items/1", ""); rec.Code != c.want {
+				t.Errorf("%s feature: status = %d, want %d (%s)", c.name, rec.Code, c.want, rec.Body.String())
+			}
+		})
+	}
+}

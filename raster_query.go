@@ -58,7 +58,7 @@ func rasterQuery(ctx context.Context, q map[string][]string, typ string, tg int)
 	seq := "sequenceN(trip, " + itoa(tg) + ")"
 	rows := func(col string) string {
 		return "(SELECT array_agg(" + ident(col) + " ORDER BY " + ident(src.Time) + ") FROM " +
-			ident(src.Table) + " WHERE " + ident(src.Time) + " && timeSpan(" + seq + "))"
+			ident(src.Table) + " WHERE " + operatorCall("&&", "tstzspan", "tstzspan", ident(src.Time), "timeSpan("+seq+")") + ")"
 	}
 	values := reader + "(" + sqlFn("transform", typ) + "(" + seq + ", " + itoa(srid) + "), " + rows(src.Raster) + ", " +
 		rows(src.Time)

@@ -274,7 +274,7 @@ func edrAlong(ctx context.Context, cid string, src coverageSource, query, coords
 	}
 	read += ")"
 	sql := "SELECT asCoverageJSON(" + read + ", t) FROM (SELECT " + traj + " AS t) p, " +
-		src.from() + " WHERE " + ident(src.Time) + " && timeSpan(t) GROUP BY t"
+		src.from() + " WHERE " + operatorCall("&&", "tstzspan", "tstzspan", ident(src.Time), "timeSpan(t)") + " GROUP BY t"
 	var text *string
 	if err := db.QueryRow(ctx, sql, args...).Scan(&text); err != nil {
 		if strings.Contains(err.Error(), "no rows") {

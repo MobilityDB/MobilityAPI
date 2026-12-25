@@ -99,3 +99,35 @@ func TestATSTimestampsInADocument(t *testing.T) {
 		}
 	}
 }
+
+// utcTextBackend is an engine of #utcTimestampText, as #sparkBackend is.
+type utcTextBackend struct{ fakeBackend }
+
+func (utcTextBackend) writesTimestampTextInUTC() {}
+
+// A timestamp without its offset is the UTC instant from an engine whose session the
+// backend pins to UTC, and is left as it stands from any other, as
+// #TestATSTimestampLeavesTheUnrecognisedAlone leaves the unrecognised.
+func TestATSTimestampWithoutOffsetIsReadInThePinnedUTC(t *testing.T) {
+	prev := db
+	defer func() { db = prev }()
+	cases := []struct{ in, want string }{
+		{"2026-01-01 09:00:00", "2026-01-01T09:00:00+00:00"},
+		{"2026-01-01T09:00:00", "2026-01-01T09:00:00+00:00"},
+		{"2026-01-01 09:00:00.123456", "2026-01-01T09:00:00.123456+00:00"},
+		// an offset the engine states is kept
+		{"2026-01-01 09:00:00+01", "2026-01-01T09:00:00+01:00"},
+	}
+	db = &utcTextBackend{}
+	for _, c := range cases {
+		if got := rfc3339(c.in); got != c.want {
+			t.Errorf("rfc3339(%q) over a UTC-pinned engine = %q, want %q", c.in, got, c.want)
+		}
+	}
+	db = &fakeBackend{}
+	for _, c := range cases[:3] {
+		if got := rfc3339(c.in); got != c.in {
+			t.Errorf("rfc3339(%q) over an engine stating its offsets = %q, want it unchanged", c.in, got)
+		}
+	}
+}

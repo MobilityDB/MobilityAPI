@@ -24,7 +24,15 @@ func openSpark(dsn string) (Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sparkBackend{s}, nil
+	b := &sparkBackend{s}
+	// The session in UTC, as #openBackend pins each PostgreSQL connection and
+	// #openDuck each DuckDB one: Spark writes the text of a timestamp in the zone
+	// of its session, without the offset (#utcTimestampText)
+	if _, err := b.Exec(context.Background(), "SET TIME ZONE 'UTC'"); err != nil {
+		s.Stop()
+		return nil, err
+	}
+	return b, nil
 }
 
 type sparkBackend struct{ s sql.SparkSession }
@@ -60,6 +68,9 @@ func (b *sparkBackend) Ping(ctx context.Context) error {
 	return err
 }
 func (b *sparkBackend) Close() { b.s.Stop() }
+
+// writesTimestampTextInUTC marks Spark as an engine of #utcTimestampText.
+func (b *sparkBackend) writesTimestampTextInUTC() {}
 
 type sparkRows struct {
 	rows []types.Row

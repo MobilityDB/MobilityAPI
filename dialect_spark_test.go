@@ -48,6 +48,30 @@ func TestSqlFn(t *testing.T) {
 	}
 }
 
+// TestOperatorCall holds operatorCall to the function the catalog states behind
+// && for each pair, on every engine alike, as #TestSqlFn holds sqlFn.
+func TestOperatorCall(t *testing.T) {
+	prev := db
+	defer func() { db = prev }()
+	cases := []struct{ left, right, want string }{
+		{"tgeompoint", "stbox", "stboxOverlaps(a, b)"},
+		{"tgeompoint", "tstzspan", "stboxOverlaps(a, b)"},
+		{"tfloat", "tstzspan", "tboxOverlaps(a, b)"},
+		{"tbool", "tstzspan", "spanOverlaps(a, b)"},
+		{"tstzspan", "tstzspan", "spanOverlaps(a, b)"},
+		// a pair MobilityDB declares no && for keeps the operator
+		{"tgeompoint", "text", "a && b"},
+	}
+	for _, be := range []Backend{&fakeBackend{}, &oneNameBackend{}} {
+		db = be
+		for _, c := range cases {
+			if got := operatorCall("&&", c.left, c.right, "a", "b"); got != c.want {
+				t.Errorf("operatorCall(&&, %q, %q) over %T = %q, want %q", c.left, c.right, be, got, c.want)
+			}
+		}
+	}
+}
+
 func TestInlineParams(t *testing.T) {
 	got := inlineParams("WHERE id=$1 AND name=$2 AND k=$10", []any{int64(7), "O'Hara", 1, 2, 3, 4, 5, 6, 7, 42})
 	want := "WHERE id=7 AND name='O''Hara' AND k=42"

@@ -66,6 +66,20 @@ func sqlFn(fn, arg string) string {
 	return fn
 }
 
+// operatorCall writes the SQL operator op between a, of the SQL type left, and b,
+// of the SQL type right, as the function MobilityDB declares behind it
+// (operatorFns, generated as #temporalTypes is: && over a tgeompoint and an stbox
+// is stboxOverlaps), which every engine reads, as Spark holds no SQL operator.
+// MobilityDB answers that function on the index the operator uses, through the
+// support function it declares for it. A pair MobilityDB declares no function for
+// is written as the operator, which the engine refuses as it refuses the pair.
+func operatorCall(op, left, right, a, b string) string {
+	if fn := operatorFns[op][[2]string{left, right}]; fn != "" {
+		return sqlFn(fn, left) + "(" + a + ", " + b + ")"
+	}
+	return a + " " + op + " " + b
+}
+
 // openBackend selects the engine from the DSN scheme. Today every DSN is
 // PostgreSQL/MobilityDB; the scheme switch is where MobilityDuck plugs in.
 func openBackend(dsn string) (Backend, error) {

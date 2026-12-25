@@ -4,7 +4,7 @@
 //     server-side cursor, so memory is bounded regardless of result size);
 //   - keyset pagination (WHERE id > :after) with OGC next links — no OFFSET;
 //   - index-using spatial/temporal filters (bbox, datetime) pushed to the
-//     MobilityDB GiST index via the && operator;
+//     MobilityDB GiST index by the functions behind the && operator;
 //   - a streaming NDJSON bulk-export endpoint the lake (DuckDB / MobilityDuck /
 //     Spark) can ingest directly.
 //
@@ -829,8 +829,9 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 		}
 		add("id > $"+strconv.Itoa(len(args)+1), id)
 	}
-	// bbox: minx,miny,maxx,maxy in the collection CRS. The GiST && on the
-	// inline STBOX prefilters on the index; eintersects then refines to the
+	// bbox: minx,miny,maxx,maxy in the collection CRS. The overlap of the
+	// inline STBOX (stboxOverlaps, the function behind &&) prefilters on the
+	// GiST index; eintersects then refines to the
 	// trajectories whose path actually crosses the envelope (exact, not the
 	// bounding-box superset), so the result is "vessels that cross the box".
 	if v := first(q, "bbox"); v != "" {
@@ -852,7 +853,7 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 					": MobilityDB states no eOverlaps over it")
 			}
 			box := []float64{f[0].(float64), f[1].(float64), f[2].(float64), f[3].(float64)}
-			test, a, e := lonLatBoxTest("trip", box, args)
+			test, a, e := lonLatBoxTest("trip", typ, box, args)
 			if e != nil {
 				return "", "", nil, e
 			}
@@ -875,7 +876,7 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 			// a type boxed otherwise (a point cloud's tpcbox) is tested exactly alone
 			test := "eintersects(trip, CAST(" + box + " AS geometry))"
 			if t := temporalTypeByName[typ]; t == nil || t.Box == "stbox" {
-				test = "trip && " + box + " AND " + test
+				test = operatorCall("&&", typ, "stbox", "trip", box) + " AND " + test
 			}
 			add(test, f[0], f[1], f[2], f[3], srid)
 		}
@@ -897,7 +898,7 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 		}
 		n := len(args)
 		span := "CAST($" + itoa(n+1) + " AS tstzspan)"
-		add("trip && "+span, "["+s+", "+e+"]")
+		add(operatorCall("&&", typ, "tstzspan", "trip", span), "["+s+", "+e+"]")
 		if sub == "true" {
 			// clip each trajectory to the window; drop rows whose values fall in
 			// a temporal gap (the time box overlaps but atTime is empty)

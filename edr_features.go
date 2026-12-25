@@ -246,12 +246,12 @@ func edrFeatureCondition(ctx context.Context, query, tbl, typ string, srid int,
 		args = append(args, span)
 		p := "CAST($" + itoa(len(args)) + " AS tstzspan)"
 		expr = "atTime(trip, " + p + ")"
-		timeBox = " AND trip && " + p
+		timeBox = " AND " + operatorCall("&&", typ, "tstzspan", "trip", p)
 	}
 	// The bbox of a cube over a collection of geographies is a longitude and
 	// latitude box on the spheroid (#lonLatBoxTest)
 	if cube != nil {
-		test, a, err := lonLatBoxTest(expr, cube, args)
+		test, a, err := lonLatBoxTest(expr, typ, cube, args)
 		if err != nil {
 			return "", nil, err
 		}
@@ -275,7 +275,7 @@ func edrFeatureCondition(ctx context.Context, query, tbl, typ string, srid int,
 		if t != nil && t.Box != "stbox" {
 			return "TRUE" + timeBox
 		}
-		return "trip && stbox(" + region + ")" + timeBox
+		return operatorCall("&&", typ, "stbox", "trip", "stbox("+region+")") + timeBox
 	}
 	if query != "radius" {
 		region := inSystem(geom)

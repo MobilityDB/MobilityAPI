@@ -73,6 +73,12 @@ type sqlSignature struct {
 	AltSQLName  string      `json:"altSqlName"`
 	TypeSupport string      `json:"typeSupport"`
 	Transition  *transition `json:"transition"`
+	Operator    *operator   `json:"operator"`
+}
+
+// operator is the SQL operator a signature backs, by its symbol.
+type operator struct {
+	Symbol string `json:"symbol"`
 }
 
 // transition is the MEOS function an aggregate's transition calls.
@@ -134,6 +140,51 @@ func altNames(fns []function) (map[string]map[string]string, error) {
 					name, s.Args[0], prev, s.AltSQLName)
 			}
 			m[name][s.Args[0]] = s.AltSQLName
+		}
+	}
+	return m, nil
+}
+
+// tierOperators are the SQL operators the tier's filters apply between two
+// values. Spark holds no SQL operator, so the tier writes each as the function
+// MobilityDB declares behind it, which every engine reads.
+var tierOperators = []string{"&&"}
+
+// operatorFunctions answers, per operator of tierOperators and pair of operand
+// types, the SQL name of the function MobilityDB declares behind it: && is
+// stboxOverlaps over a tgeompoint and an stbox, tboxOverlaps over a tfloat and a
+// tstzspan, spanOverlaps over two tstzspans. Like #altNames it reads the SQL
+// signatures alone; two signatures of one operator and pair stating two names
+// are an error, as the tier could write only one of them.
+func operatorFunctions(fns []function) (map[string]map[[2]string]string, error) {
+	wanted := map[string]bool{}
+	for _, o := range tierOperators {
+		wanted[o] = true
+	}
+	m := map[string]map[[2]string]string{}
+	for _, f := range fns {
+		for _, s := range f.SQLSignatures {
+			if s.Operator == nil || !wanted[s.Operator.Symbol] || len(s.Args) != 2 {
+				continue
+			}
+			name := s.SQLName
+			if name == "" {
+				name = f.SQLName
+			}
+			op, pair := s.Operator.Symbol, [2]string{s.Args[0], s.Args[1]}
+			if m[op] == nil {
+				m[op] = map[[2]string]string{}
+			}
+			if prev, ok := m[op][pair]; ok && prev != name {
+				return nil, fmt.Errorf("%s over (%s, %s) is declared as two functions, %s and %s",
+					op, pair[0], pair[1], prev, name)
+			}
+			m[op][pair] = name
+		}
+	}
+	for _, o := range tierOperators {
+		if len(m[o]) == 0 {
+			return nil, fmt.Errorf("no SQL signature backs the operator %s", o)
 		}
 	}
 	return m, nil
@@ -428,9 +479,14 @@ func main() {
 		fail(fmt.Errorf("%s: %w", *path, err))
 	}
 
+	opFns, err := operatorFunctions(c.Functions)
+	if err != nil {
+		fail(fmt.Errorf("%s: %w", *path, err))
+	}
+
 	regions := relationRegions(c.Functions, c.Compositions, c.TemporalTypes)
 	src, err := render(c.TemporalTypes, typeFunctions(c.Functions, c.Aggregates, c.Compositions, c.TemporalTypes),
-		regions, ops, raster, alt)
+		regions, ops, raster, alt, opFns)
 	if err != nil {
 		fail(err)
 	}
@@ -627,7 +683,8 @@ func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, boo
 // the math operations, the raster types with their functions, and the
 // alternative names of the SQL functions (#altNames).
 func render(types map[string]temporalType, funcs map[string][]string, regions map[string][]string, ops []mathOperation,
-	raster map[string][]string, alt map[string]map[string]string) ([]byte, error) {
+	raster map[string][]string, alt map[string]map[string]string,
+	opFns map[string]map[[2]string]string) ([]byte, error) {
 	names := make([]string, 0, len(types))
 	for name := range types {
 		names = append(names, name)
@@ -794,6 +851,35 @@ var altSQLNames = map[string]map[string]string{
 			fmt.Fprintf(&b, "%q: %q", a, alt[n][a])
 		}
 		b.WriteString("},\n")
+	}
+	b.WriteString(`}
+
+// operatorFns are, per SQL operator the tier's filters apply and pair of operand
+// types, the SQL name of the function MobilityDB declares behind the operator
+// (#operatorCall).
+var operatorFns = map[string]map[[2]string]string{
+`)
+	onames := make([]string, 0, len(opFns))
+	for o := range opFns {
+		onames = append(onames, o)
+	}
+	sort.Strings(onames)
+	for _, o := range onames {
+		pairs := make([][2]string, 0, len(opFns[o]))
+		for p := range opFns[o] {
+			pairs = append(pairs, p)
+		}
+		sort.Slice(pairs, func(i, j int) bool {
+			if pairs[i][0] != pairs[j][0] {
+				return pairs[i][0] < pairs[j][0]
+			}
+			return pairs[i][1] < pairs[j][1]
+		})
+		fmt.Fprintf(&b, "\t%q: {\n", o)
+		for _, p := range pairs {
+			fmt.Fprintf(&b, "\t\t{%q, %q}: %q,\n", p[0], p[1], opFns[o][p])
+		}
+		b.WriteString("\t},\n")
 	}
 	b.WriteString("}\n")
 	return format.Source(b.Bytes())

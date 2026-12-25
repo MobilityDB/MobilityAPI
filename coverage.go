@@ -742,7 +742,7 @@ func coveragePeriod(ctx context.Context, src coverageSource, span string) (strin
 		src.from()
 	var args []any
 	if span != "" {
-		sql += " WHERE " + ident(src.Time) + " && CAST($1 AS tstzspan)"
+		sql += " WHERE " + operatorCall("&&", "tstzspan", "tstzspan", ident(src.Time), "CAST($1 AS tstzspan)")
 		args = append(args, span)
 	}
 	sql += " ORDER BY 2 DESC"

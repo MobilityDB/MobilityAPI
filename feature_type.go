@@ -175,7 +175,7 @@ func geographic(typ string) bool {
 // read as the two boxes either side of the antimeridian. Each box is passed in
 // args, which the answer extends, and tested by the index first, as #boxOf
 // boxes a feature.
-func lonLatBoxTest(expr string, bbox []float64, args []any) (string, []any, error) {
+func lonLatBoxTest(expr, typ string, bbox []float64, args []any) (string, []any, error) {
 	if bbox[1] > bbox[3] {
 		return "", nil, statusErr{400, "the bbox's minLat exceeds its maxLat"}
 	}
@@ -189,7 +189,7 @@ func lonLatBoxTest(expr string, bbox []float64, args []any) (string, []any, erro
 		args = append(args, "SRID=4326;GEODSTBOX X(("+num(l[0])+","+num(bbox[1])+"),("+num(l[1])+","+
 			num(bbox[3])+"))")
 		box := "CAST($" + itoa(len(args)) + " AS stbox)"
-		tests = append(tests, "(trip && "+box+" AND eOverlaps("+expr+", "+box+"))")
+		tests = append(tests, "("+operatorCall("&&", typ, "stbox", "trip", box)+" AND eOverlaps("+expr+", "+box+"))")
 	}
 	return "(" + strings.Join(tests, " OR ") + ")", args, nil
 }

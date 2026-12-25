@@ -3,9 +3,10 @@
 // sparkBackend is the MobilitySpark (Apache Spark) engine over Spark Connect,
 // selected by a spark:// DSN and built only under -tags spark. The same Go
 // response assembly and the same canonical SQL serve it; per-engine the SQL is
-// translated to the Spark idiom (dialect_spark.go): canonical function names
-// remap to their MobilitySpark camelCase names and $N placeholders inline,
-// since Spark Connect's Sql takes no bind parameters. Spark Connect has no
+// translated to the Spark idiom (dialect_spark.go): identifiers take Spark's
+// quoting and $N placeholders inline, since Spark Connect's Sql takes no bind
+// parameters. Spark holds one function per name, so the tier calls a function the
+// catalog renames for such an engine by that name (#sqlFn). Spark Connect has no
 // transactions, so Begin returns a pass-through.
 package main
 
@@ -28,6 +29,10 @@ func openSpark(dsn string) (Backend, error) {
 }
 
 type sparkBackend struct{ s sql.SparkSession }
+
+// holdsOneFunctionPerName marks Spark as an engine of #oneFunctionPerName, so
+// #sqlFn calls a function the catalog renames for it by that name.
+func (b *sparkBackend) holdsOneFunctionPerName() {}
 
 func (b *sparkBackend) prep(q string, a []any) string { return inlineParams(rewriteSparkSQL(q), a) }
 

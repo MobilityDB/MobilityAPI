@@ -120,7 +120,7 @@ func withSRID(args []any, usesSRID bool) []any {
 // a type that cannot (a cell, held in WGS 84 by its grid) is written as is.
 func inWGS84(typ, expr string) string {
 	if typeHas(typ, "transform") {
-		return "transform(" + expr + ", 4326)"
+		return sqlFn("transform", typ) + "(" + expr + ", 4326)"
 	}
 	return expr
 }

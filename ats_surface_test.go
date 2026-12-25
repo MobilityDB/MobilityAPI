@@ -228,6 +228,19 @@ func reachedFunctions(decls map[string]ast.Node, declared map[string]string, roo
 						}
 					}
 				}
+			case *ast.CallExpr:
+				// sqlFn("stbox", typ) writes the call of stbox under the name the
+				// engine holds it by, so it applies stbox as the SQL text "stbox("
+				// does (#sqlFn)
+				if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "sqlFn" && len(v.Args) > 0 {
+					if lit, ok := v.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+						if s, err := strconv.Unquote(lit.Value); err == nil {
+							if spelled, ok := declared[strings.ToLower(s)]; ok {
+								found[spelled] = true
+							}
+						}
+					}
+				}
 			case *ast.Ident:
 				// A package function or variable named here. The route table and
 				// the router name every handler and apply none, so the walk does

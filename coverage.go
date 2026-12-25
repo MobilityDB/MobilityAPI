@@ -443,7 +443,7 @@ func coverageDescription(ctx context.Context, cid string, src coverageSource,
 			where, args = " WHERE "+ident(src.Time)+" = CAST($1 AS tstzspan)", []any{inst.Period}
 		}
 		sql := "SELECT Xmin(b),Ymin(b),Xmax(b),Ymax(b),CAST(lower(p) AS text),CAST(upper(p) AS text) FROM (" +
-			"SELECT transform(extent(stbox(" + ident(src.Raster) + ")), 4326) b, extent(" +
+			"SELECT " + sqlFn("transform", "stbox") + "(extent(" + sqlFn("stbox", src.Type) + "(" + ident(src.Raster) + ")), 4326) b, extent(" +
 			ident(src.Time) + ") p FROM " + ident(src.Table) + where + ") s"
 		if err := db.QueryRow(ctx, sql, args...).Scan(&xmin, &ymin, &xmax, &ymax, &tmin, &tmax); err == nil &&
 			xmin != nil && tmin != nil {
@@ -860,10 +860,10 @@ func coverageData(ctx context.Context, src coverageSource, period string, cr cov
 		if err := needRaster(src.Type, "clip"); err != nil {
 			return nil, nil, 0, err
 		}
-		geom := "CAST(stbox(r) AS geometry)"
+		geom := "CAST(" + sqlFn("stbox", src.Type) + "(r) AS geometry)"
 		if cr.bbox != nil {
 			args = append(args, cr.bbox[0], cr.bbox[1], cr.bbox[2], cr.bbox[3])
-			geom = "CAST(transform(stboxX($2, $3, $4, $5, 4326), SRID(r)) AS geometry)"
+			geom = "CAST(" + sqlFn("transform", "stbox") + "(stboxX($2, $3, $4, $5, 4326), SRID(r)) AS geometry)"
 		} else if cr.region != "" {
 			args = append(args, cr.regionArg)
 			geom = cr.region
@@ -895,7 +895,7 @@ func coverageData(ctx context.Context, src coverageSource, period string, cr cov
 		sridExpr = "SRID(c)"
 	}
 	sql := "SELECT " + write + ", Xmin(b), Ymin(b), Xmax(b), Ymax(b), " + sridExpr + " FROM (" +
-		"SELECT c, transform(stbox(c), 4326) b FROM (SELECT " + expr + " AS c FROM " + from + ") u) v"
+		"SELECT c, " + sqlFn("transform", "stbox") + "(" + sqlFn("stbox", src.Type) + "(c), 4326) b FROM (SELECT " + expr + " AS c FROM " + from + ") u) v"
 	var data []byte
 	var xmin, ymin, xmax, ymax *float64
 	if err := db.QueryRow(ctx, sql, args...).Scan(&data, &xmin, &ymin, &xmax, &ymax, &srid); err != nil {

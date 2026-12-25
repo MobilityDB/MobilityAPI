@@ -267,7 +267,7 @@ func edrAlong(ctx context.Context, cid string, src coverageSource, query, coords
 	}
 	rows := "array_agg(" + ident(src.Raster) + " ORDER BY " + ident(src.Time) + "), array_agg(" +
 		ident(src.Time) + " ORDER BY " + ident(src.Time) + ")"
-	read := reader + "(transform(t, " + itoa(srid) + "), " + rows
+	read := reader + "(" + sqlFn("transform", "tgeompoint") + "(t, " + itoa(srid) + "), " + rows
 	if reader == "rasterValue" {
 		args = append(args, band)
 		read += ", $" + itoa(len(args))
@@ -313,7 +313,7 @@ func edrClip(ctx context.Context, src coverageSource, query, coords string,
 		if err := edrCoords(ctx, query, "POLYGON", coords); err != nil {
 			return nil, err
 		}
-		cr.region = "transform(ST_GeomFromText($2, 4326), SRID(r))"
+		cr.region = sqlFn("transform", "geometry") + "(ST_GeomFromText($2, 4326), SRID(r))"
 	case "corridor", "radius":
 		want, dist, units, required := "LINESTRING", "corridor-width", "width-units",
 			[]string{"corridor-width", "width-units", "corridor-height", "height-units"}
@@ -338,7 +338,7 @@ func edrClip(ctx context.Context, src coverageSource, query, coords string,
 		}
 		// The buffer is taken on the sphere, in metres, then read in the
 		// rasters' system
-		cr.region = "transform(CAST(ST_Buffer(CAST(ST_Force2D(ST_GeomFromText($2, 4326)) AS geography), " +
+		cr.region = sqlFn("transform", "geometry") + "(CAST(ST_Buffer(CAST(ST_Force2D(ST_GeomFromText($2, 4326)) AS geography), " +
 			strconv.FormatFloat(d*perUnit, 'g', -1, 64) + ") AS geometry), SRID(r))"
 	}
 	bands, err := edrBands(q)

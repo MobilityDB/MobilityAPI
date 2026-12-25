@@ -60,7 +60,7 @@ func rasterQuery(ctx context.Context, q map[string][]string, typ string, tg int)
 		return "(SELECT array_agg(" + ident(col) + " ORDER BY " + ident(src.Time) + ") FROM " +
 			ident(src.Table) + " WHERE " + ident(src.Time) + " && timeSpan(" + seq + "))"
 	}
-	values := reader + "(transform(" + seq + ", " + itoa(srid) + "), " + rows(src.Raster) + ", " +
+	values := reader + "(" + sqlFn("transform", typ) + "(" + seq + ", " + itoa(srid) + "), " + rows(src.Raster) + ", " +
 		rows(src.Time)
 	if reader == "rasterValue" {
 		values += ", " + itoa(band)

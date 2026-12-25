@@ -61,13 +61,16 @@ type function struct {
 }
 
 // sqlSignature is one SQL signature a C function backs: its argument and result
-// types, where it differs from the function's sqlfn the SQL name it carries, and
-// the support role it plays for a type (input, output, receive, send). An
-// aggregate states the same, with the MEOS function its transition calls.
+// types, where it differs from the function's sqlfn the SQL name it carries, the
+// name an engine holding one function per name calls it by where that engine
+// cannot hold the SQL name (altSqlName), and the support role it plays for a type
+// (input, output, receive, send). An aggregate states the same, with the MEOS
+// function its transition calls.
 type sqlSignature struct {
 	Args        []string    `json:"args"`
 	Ret         string      `json:"ret"`
 	SQLName     string      `json:"sqlName"`
+	AltSQLName  string      `json:"altSqlName"`
 	TypeSupport string      `json:"typeSupport"`
 	Transition  *transition `json:"transition"`
 }
@@ -103,6 +106,37 @@ var featureFunctions = []string{
 	"deleteTime", "eDwithin", "eIntersects", "eOverlaps", "extent", "getTime", "interp", "merge", "numInstants",
 	"numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID",
 	"speed", "stboxX", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample",
+}
+
+// altNames answers, per SQL name and the SQL type of a signature's first
+// argument, the name the catalog states for an engine that holds one function
+// per name and cannot hold that one (altSqlName: stboxTransform for
+// transform(stbox, integer), as Spark's own transform(array, lambda) holds the
+// name). Like #typeFunctions it reads the SQL signatures alone; two signatures of
+// one name and first argument stating two names are an error, as the engine
+// could register only one of them.
+func altNames(fns []function) (map[string]map[string]string, error) {
+	m := map[string]map[string]string{}
+	for _, f := range fns {
+		for _, s := range f.SQLSignatures {
+			if s.AltSQLName == "" || len(s.Args) == 0 {
+				continue
+			}
+			name := s.SQLName
+			if name == "" {
+				name = f.SQLName
+			}
+			if m[name] == nil {
+				m[name] = map[string]string{}
+			}
+			if prev, ok := m[name][s.Args[0]]; ok && prev != s.AltSQLName {
+				return nil, fmt.Errorf("%s(%s, ...) carries two alternative names, %s and %s",
+					name, s.Args[0], prev, s.AltSQLName)
+			}
+			m[name][s.Args[0]] = s.AltSQLName
+		}
+	}
+	return m, nil
 }
 
 // typeFunctions answers, per temporal type, the featureFunctions MobilityDB
@@ -389,9 +423,14 @@ func main() {
 			"the function reading its text form", *path, rasterFamily))
 	}
 
+	alt, err := altNames(c.Functions)
+	if err != nil {
+		fail(fmt.Errorf("%s: %w", *path, err))
+	}
+
 	regions := relationRegions(c.Functions, c.Compositions, c.TemporalTypes)
 	src, err := render(c.TemporalTypes, typeFunctions(c.Functions, c.Aggregates, c.Compositions, c.TemporalTypes),
-		regions, ops, raster)
+		regions, ops, raster, alt)
 	if err != nil {
 		fail(err)
 	}
@@ -585,9 +624,10 @@ func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, boo
 
 // render writes catalog_gen.go, the tables the tier reads, as #renderDispatch
 // writes the cgo dispatch: the temporal types with their functions, the boxes,
-// the math operations, and the raster types with their functions.
+// the math operations, the raster types with their functions, and the
+// alternative names of the SQL functions (#altNames).
 func render(types map[string]temporalType, funcs map[string][]string, regions map[string][]string, ops []mathOperation,
-	raster map[string][]string) ([]byte, error) {
+	raster map[string][]string, alt map[string]map[string]string) ([]byte, error) {
 	names := make([]string, 0, len(types))
 	for name := range types {
 		names = append(names, name)
@@ -729,6 +769,32 @@ var rasterTypeByName = func() map[string]*RasterType {
 	}
 	return m
 }()
+
+// altSQLNames are, per SQL name and the SQL type of its first argument, the name
+// an engine holding one function per name calls the function by where it cannot
+// hold the SQL name, read from the catalog's altSqlName (#sqlFn).
+var altSQLNames = map[string]map[string]string{
 `)
+	anames := make([]string, 0, len(alt))
+	for n := range alt {
+		anames = append(anames, n)
+	}
+	sort.Strings(anames)
+	for _, n := range anames {
+		args := make([]string, 0, len(alt[n]))
+		for a := range alt[n] {
+			args = append(args, a)
+		}
+		sort.Strings(args)
+		fmt.Fprintf(&b, "\t%q: {", n)
+		for i, a := range args {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "%q: %q", a, alt[n][a])
+		}
+		b.WriteString("},\n")
+	}
+	b.WriteString("}\n")
 	return format.Source(b.Bytes())
 }

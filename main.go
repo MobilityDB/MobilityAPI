@@ -897,7 +897,7 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 			return "", "", nil, errors.New("datetime must be start/end (RFC3339)")
 		}
 		n := len(args)
-		span := "CAST($" + itoa(n+1) + " AS tstzspan)"
+		span := castCall("$"+itoa(n+1), "text", "tstzspan")
 		add(operatorCall("&&", typ, "tstzspan", "trip", span), "["+s+", "+e+"]")
 		if sub == "true" {
 			// clip each trajectory to the window; drop rows whose values fall in
@@ -1359,7 +1359,7 @@ func clipSub(expr, subParam string, q url.Values, args []any) (string, []any, er
 					" requires the datetime parameter to be a bounded interval")
 			}
 			args = append(args, "["+strings.TrimSpace(s)+", "+strings.TrimSpace(e)+"]")
-			return "atTime(" + expr + ", CAST($" + itoa(len(args)) + " AS tstzspan))", args, nil
+			return "atTime(" + expr + ", " + castCall("$"+itoa(len(args)), "text", "tstzspan") + ")", args, nil
 		}
 	}
 	if lf := q.Get("leaf"); lf != "" {
@@ -1368,15 +1368,15 @@ func clipSub(expr, subParam string, q url.Values, args []any) (string, []any, er
 			return "", nil, err
 		}
 		args = append(args, set)
-		return "atTime(" + expr + ", CAST($" + itoa(len(args)) + " AS tstzset))", args, nil
+		return "atTime(" + expr + ", " + castCall("$"+itoa(len(args)), "text", "tstzset") + ")", args, nil
 	}
 	if dt := q.Get("datetime"); dt != "" {
 		if s, e, ok := splitInterval(dt); ok {
 			args = append(args, "["+s+", "+e+"]")
-			return "atTime(" + expr + ", CAST($" + itoa(len(args)) + " AS tstzspan))", args, nil
+			return "atTime(" + expr + ", " + castCall("$"+itoa(len(args)), "text", "tstzspan") + ")", args, nil
 		}
 		args = append(args, "{"+strings.TrimSpace(dt)+"}") // a single instant
-		return "atTime(" + expr + ", CAST($" + itoa(len(args)) + " AS tstzset))", args, nil
+		return "atTime(" + expr + ", " + castCall("$"+itoa(len(args)), "text", "tstzset") + ")", args, nil
 	}
 	return expr, args, nil
 }

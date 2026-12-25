@@ -84,6 +84,9 @@ func TestCastCall(t *testing.T) {
 		{"stbox", "tstzspan", "timeSpan(x)"},
 		// a cast MobilityDB declares with no function is written as the cast
 		{"geometry", "geography", "CAST(x AS geography)"},
+		// a cast from text runs the input function, written as the reader of the type
+		{"text", "tstzspan", "tstzspanFromText(x)"},
+		{"text", "tstzset", "tstzsetFromText(x)"},
 	}
 	for _, be := range []Backend{&fakeBackend{}, &oneNameBackend{}} {
 		db = be
@@ -91,6 +94,14 @@ func TestCastCall(t *testing.T) {
 			if got := castCall("x", c.from, c.to); got != c.want {
 				t.Errorf("castCall(x, %q, %q) over %T = %q, want %q", c.from, c.to, be, got, c.want)
 			}
+		}
+	}
+	// A cast from text MobilityDB declares with a function runs that function,
+	// under the name each engine holds it by.
+	for be, want := range map[Backend]string{&fakeBackend{}: "set(x)", &oneNameBackend{}: "setMake(x)"} {
+		db = be
+		if got := castCall("x", "text", "textset"); got != want {
+			t.Errorf("castCall(x, \"text\", \"textset\") over %T = %q, want %q", be, got, want)
 		}
 	}
 }

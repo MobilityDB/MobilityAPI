@@ -103,8 +103,8 @@ func (src coverageSource) from() string {
 	if src.Period == "" {
 		return ident(src.Table)
 	}
-	return "(SELECT * FROM " + ident(src.Table) + " WHERE " + ident(src.Time) + " = CAST('" +
-		strings.ReplaceAll(src.Period, "'", "''") + "' AS tstzspan)) AS " + ident(src.Table)
+	return "(SELECT * FROM " + ident(src.Table) + " WHERE " + ident(src.Time) + " = " +
+		castCall("'"+strings.ReplaceAll(src.Period, "'", "''")+"'", "text", "tstzspan") + ") AS " + ident(src.Table)
 }
 
 // coverageMeta answers the source of a raster collection, and false for a
@@ -440,7 +440,7 @@ func coverageDescription(ctx context.Context, cid string, src coverageSource,
 		var tmin, tmax *string
 		where, args := "", []any{}
 		if inst != nil {
-			where, args = " WHERE "+ident(src.Time)+" = CAST($1 AS tstzspan)", []any{inst.Period}
+			where, args = " WHERE "+ident(src.Time)+" = "+castCall("$1", "text", "tstzspan"), []any{inst.Period}
 		}
 		sql := "SELECT Xmin(b),Ymin(b),Xmax(b),Ymax(b),CAST(lower(p) AS text),CAST(upper(p) AS text) FROM (" +
 			"SELECT " + sqlFn("transform", "stbox") + "(extent(" + sqlFn("stbox", src.Type) + "(" + ident(src.Raster) + ")), 4326) b, extent(" +
@@ -742,7 +742,7 @@ func coveragePeriod(ctx context.Context, src coverageSource, span string) (strin
 		src.from()
 	var args []any
 	if span != "" {
-		sql += " WHERE " + operatorCall("&&", "tstzspan", "tstzspan", ident(src.Time), "CAST($1 AS tstzspan)")
+		sql += " WHERE " + operatorCall("&&", "tstzspan", "tstzspan", ident(src.Time), castCall("$1", "text", "tstzspan"))
 		args = append(args, span)
 	}
 	sql += " ORDER BY 2 DESC"
@@ -844,18 +844,18 @@ func spanBounds(span string) (string, string) {
 func coverageData(ctx context.Context, src coverageSource, period string, cr coverageRequest) ([]byte, []float64, int, error) {
 	var ntiles int
 	if err := db.QueryRow(ctx, "SELECT COUNT(*) FROM "+src.from()+" WHERE "+ident(src.Time)+
-		" = CAST($1 AS tstzspan)", period).Scan(&ntiles); err != nil {
+		" = "+castCall("$1", "text", "tstzspan"), period).Scan(&ntiles); err != nil {
 		return nil, nil, 0, err
 	}
 	rast := ident(src.Raster)
 	from := "(SELECT " + rast + " AS r FROM " + src.from() + " WHERE " + ident(src.Time) +
-		" = CAST($1 AS tstzspan)) t"
+		" = " + castCall("$1", "text", "tstzspan") + ") t"
 	if ntiles > 1 {
 		if err := needRaster(src.Type, "rasterUnion"); err != nil {
 			return nil, nil, 0, err
 		}
 		from = "(SELECT rasterUnion(" + rast + ") AS r FROM " + src.from() + " WHERE " +
-			ident(src.Time) + " = CAST($1 AS tstzspan)) t"
+			ident(src.Time) + " = " + castCall("$1", "text", "tstzspan") + ") t"
 	}
 	args := []any{period}
 	expr := "r"

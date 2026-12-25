@@ -244,7 +244,7 @@ func edrFeatureCondition(ctx context.Context, query, tbl, typ string, srid int,
 			return "FALSE", nil, nil
 		}
 		args = append(args, span)
-		p := "CAST($" + itoa(len(args)) + " AS tstzspan)"
+		p := castCall("$"+itoa(len(args)), "text", "tstzspan")
 		expr = "atTime(trip, " + p + ")"
 		timeBox = " AND " + operatorCall("&&", typ, "tstzspan", "trip", p)
 	}

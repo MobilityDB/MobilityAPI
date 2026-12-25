@@ -206,9 +206,10 @@ func operatorFunctions(fns []function) (map[string]map[[2]string]string, error) 
 
 // castFunctions answers, per pair of source and target types, the SQL name of the
 // function MobilityDB declares a cast with: geometry over an stbox for the cast
-// of an stbox to a geometry. A cast declared with no function (the cast of a
-// type to its binary-equal twin) is not in the answer.
-func castFunctions(casts []sqlCast) (map[[2]string]string, error) {
+// of an stbox to a geometry, and for a cast from text declared with none the
+// reader of the type (#textReaders). A cast declared with no function (the cast of a type to its
+// binary-equal twin) is not in the answer.
+func castFunctions(casts []sqlCast, fns []function) (map[[2]string]string, error) {
 	m := map[[2]string]string{}
 	for _, c := range casts {
 		if c.Function == nil || c.Function.Name == "" {
@@ -224,7 +225,38 @@ func castFunctions(casts []sqlCast) (map[[2]string]string, error) {
 	if len(m) == 0 {
 		return nil, fmt.Errorf("no SQL cast is declared with a function")
 	}
+	// A cast from text MobilityDB declares with a function runs that function
+	// (text to textset is set(text)); any other runs the type's input function.
+	for pair, reader := range textReaders(fns) {
+		if _, ok := m[pair]; !ok {
+			m[pair] = reader
+		}
+	}
 	return m, nil
+}
+
+// textReaders answers, per SQL type, the pair of text and the type with the SQL
+// name its input function takes over text (tstzspan_in as tstzspanFromText), as
+// MobilityDuck's #TEXT_READER reads it: the cast from text runs the type's input
+// function, which an engine that never calls it writes as that reader.
+func textReaders(fns []function) map[[2]string]string {
+	m := map[[2]string]string{}
+	for _, f := range fns {
+		for _, in := range f.SQLSignatures {
+			if in.TypeSupport != "input" {
+				continue
+			}
+			for _, s := range f.SQLSignatures {
+				pair := [2]string{"text", in.Ret}
+				if _, ok := m[pair]; ok || s.TypeSupport != "" || s.Ret != in.Ret || s.SQLName == "" ||
+					len(s.Args) != 1 || s.Args[0] != "text" {
+					continue
+				}
+				m[pair] = s.SQLName
+			}
+		}
+	}
+	return m
 }
 
 // typeFunctions answers, per temporal type, the featureFunctions MobilityDB
@@ -521,7 +553,7 @@ func main() {
 		fail(fmt.Errorf("%s: %w", *path, err))
 	}
 
-	casts, err := castFunctions(c.Casts)
+	casts, err := castFunctions(c.Casts, c.Functions)
 	if err != nil {
 		fail(fmt.Errorf("%s: %w", *path, err))
 	}
@@ -926,7 +958,8 @@ var operatorFns = map[string]map[[2]string]string{
 	b.WriteString(`}
 
 // castFns are, per pair of source and target types, the SQL name of the function
-// MobilityDB declares the cast with (#castCall).
+// MobilityDB declares the cast with, and from text the reader of the type
+// (#castCall).
 var castFns = map[[2]string]string{
 `)
 	cpairs := make([][2]string, 0, len(casts))

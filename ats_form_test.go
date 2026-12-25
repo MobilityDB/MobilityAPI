@@ -157,10 +157,10 @@ func TestATSSubTemporalValueIsProcessed(t *testing.T) {
 		wantExpr string
 	}{
 		{"absent, so the other parameters select as before", "", false, "v"},
-		{"absent with an interval, which clips on its own", "datetime=A/B", false, "atTime(v, CAST($1 AS tstzspan))"},
-		{"set, with a bounded interval", "subTemporalValue=true&datetime=A/B", false, "atTime(v, CAST($1 AS tstzspan))"},
-		{"set, lower case as OGC writes it", "subtemporalvalue=true&datetime=A/B", false, "atTime(v, CAST($1 AS tstzspan))"},
-		{"set beside leaf, which it takes out of the selection", "subTemporalValue=true&datetime=A/B&leaf=T", false, "atTime(v, CAST($1 AS tstzspan))"},
+		{"absent with an interval, which clips on its own", "datetime=A/B", false, "atTime(v, tstzspanFromText($1))"},
+		{"set, with a bounded interval", "subTemporalValue=true&datetime=A/B", false, "atTime(v, tstzspanFromText($1))"},
+		{"set, lower case as OGC writes it", "subtemporalvalue=true&datetime=A/B", false, "atTime(v, tstzspanFromText($1))"},
+		{"set beside leaf, which it takes out of the selection", "subTemporalValue=true&datetime=A/B&leaf=T", false, "atTime(v, tstzspanFromText($1))"},
 		{"set with no datetime at all", "subTemporalValue=true", true, ""},
 		{"set with an instant rather than an interval", "subTemporalValue=true&datetime=A", true, ""},
 		{"set with an open-ended interval", "subTemporalValue=true&datetime=A/..", true, ""},

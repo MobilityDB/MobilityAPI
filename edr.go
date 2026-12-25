@@ -259,7 +259,7 @@ func edrAlong(ctx context.Context, cid string, src coverageSource, query, coords
 				return nil, err
 			}
 			args = append(args, span)
-			traj = "tgeompoint(" + geom + ", CAST($2 AS tstzspan), 'Step')"
+			traj = "tgeompoint(" + geom + ", " + castCall("$2", "text", "tstzspan") + ", 'Step')"
 		} else {
 			args = append(args, dt)
 			traj = "tgeompoint(" + geom + ", CAST($2 AS timestamptz))"

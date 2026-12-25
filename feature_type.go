@@ -146,7 +146,7 @@ func staticGeometry(typ, expr string) string {
 		// trajectory is the call over the temporal value; what wraps it reads
 		// the geometry it returns, so the two are written apart.
 		path := "trajectory(" + expr + ")"
-		return "CAST(ST_AsGeoJSON(" + path + ") AS text)"
+		return "CAST(asGeoJSON(" + path + ") AS text)"
 	}
 	return "CAST(NULL AS text)"
 }

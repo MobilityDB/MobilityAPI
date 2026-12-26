@@ -321,3 +321,60 @@ jobs:
             echo "$(find samples -maxdepth 1 -name '*.json' | wc -l) sample documents are what the service writes"
           fi
           exit $rc
+
+      # THE SAME DISPLAY FROM EVERY ENGINE. A viewer reads the documents of the
+      # tier, so the tier over MobilityDuck must answer each request of a viewer
+      # as it answers over MobilityDB, over the same fixture. MobilityDuck is the
+      # extension its main branch last built green, for the one DuckDB release it
+      # supports, v1.5.6: a loadable extension LOADs in that release alone, so the
+      # CLI loading the fixture is that release, as is the DuckDB of go.mod.
+      - name: Fetch MobilityDuck main and DuckDB v1.5.6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo MobilityDB/MobilityDuck --branch main \
+            --workflow MainDistributionPipeline.yml --status success --limit 1 \
+            --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+          echo "MobilityDuck main ${run#* }, run ${run%% *}"
+          gh run download "${run%% *}" --repo MobilityDB/MobilityDuck \
+            --name mobilityduck-v1.5.6-extension-linux_amd64 --dir duckext
+          curl -fsSL -o duckdb.zip \
+            https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip
+          unzip -q duckdb.zip -d duckcli
+          ./duckcli/duckdb --version
+
+      # The suite above writes into its database, so each engine reads the fixture
+      # freshly loaded: MobilityDB in a database of its own, MobilityDuck in a file.
+      - name: Load the conformance fixture into a fresh database and into DuckDB
+        run: |
+          sudo -u postgres createdb mfapi_engines
+          psql "${MFAPI_DSN/\/mfapi?//mfapi_engines?}" -v ON_ERROR_STOP=1 -q \
+            -f tutorial/setup/load_conformance.sql
+          ./duckcli/duckdb conformance.duckdb -unsigned \
+            -c "LOAD '$PWD/duckext/mobilityduck.duckdb_extension'" \
+            -f tutorial/setup/load_conformance_duckdb.sql
+
+      # Each tier is the service built with the DuckDB backend, the first over the
+      # database above and the second over the DuckDB file; tools/compare_engines.py
+      # asks both every request of a viewer and exits with the number that differ.
+      - name: The tier answers the same over MobilityDB and MobilityDuck
+        run: |
+          go build -tags duckdb -o mfapi-engines .
+          MFAPI_PORT=8191 MFAPI_DSN="${MFAPI_DSN/\/mfapi?//mfapi_engines?}" \
+            ./mfapi-engines > tier-mobilitydb.log 2>&1 &
+          MFAPI_PORT=8192 MFAPI_DSN="duckdb://$PWD/conformance.duckdb" \
+            MFAPI_DUCKDB_EXTS="$PWD/duckext/mobilityduck.duckdb_extension" \
+            ./mfapi-engines > tier-mobilityduck.log 2>&1 &
+          for port in 8191 8192; do
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null "http://127.0.0.1:$port/collections" && break
+              sleep 1
+            done
+          done
+          rc=0
+          python3 tools/compare_engines.py http://127.0.0.1:8191 http://127.0.0.1:8192 engines.diff || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            cat engines.diff/*.diff
+            tail -20 tier-mobilitydb.log tier-mobilityduck.log
+          fi
+          exit $rc

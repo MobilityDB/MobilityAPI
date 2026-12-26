@@ -378,3 +378,75 @@ jobs:
             tail -20 tier-mobilitydb.log tier-mobilityduck.log
           fi
           exit $rc
+
+      - name: Set up Java 21 for Spark
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The runtime of MobilitySpark is the artifact of the newest successful run of
+      # MobilitySpark main: its jar and the JMEOS jar with the jars it reaches libmeos
+      # through. The libmeos it reaches is this job's, built under /usr/local by the
+      # provisioning step from the MobilityDB commit under test, as the suite above
+      # loads it: a libmeos links the GDAL its runner builds, so one built on another
+      # runner does not load here. The JMEOS jar binds the functions of the catalog of
+      # MobilityDB master when that run built it, and this libmeos is master now; the
+      # daily run of MobilitySpark main keeps the two within a day, and a function of
+      # MEOS changed between them fails this step until MobilitySpark main runs again.
+      # Spark is the release MobilitySpark builds against.
+      # The server loads MobilitySpark's extension and writes its tables under the
+      # job's directory; tools/sparkload loads the fixture through Spark Connect.
+      - name: Start Spark Connect with MobilitySpark main and load the fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo MobilityDB/MobilitySpark --branch main \
+            --workflow maven.yml --status success --limit 1 \
+            --json databaseId,headSha,createdAt \
+            --jq '.[0] | "\(.databaseId) \(.headSha) \(.createdAt)"')
+          read -r id sha at <<< "$run"
+          echo "MobilitySpark main $sha, run $id, started $at"
+          gh run download "$id" --repo MobilityDB/MobilitySpark \
+            --name mobilityspark-runtime-linux_amd64 --dir sparkrt
+          curl -fsSL https://archive.apache.org/dist/spark/spark-4.0.1/spark-4.0.1-bin-hadoop3.tgz \
+            | tar -xz
+          jars=$(ls "$PWD"/sparkrt/jars/*.jar | paste -sd, -)
+          export SPARK_HOME="$PWD/spark-4.0.1-bin-hadoop3"
+          SPARK_LOG_DIR="$PWD/spark-logs" LD_LIBRARY_PATH=/usr/local/lib \
+            "$SPARK_HOME/sbin/start-connect-server.sh" \
+            --master 'local[2]' --jars "$jars" \
+            --conf spark.sql.extensions=org.mobilitydb.spark.catalyst.MobilitySparkExtensions \
+            --conf spark.sql.session.timeZone=UTC \
+            --conf spark.sql.warehouse.dir="$PWD/spark-wh" \
+            --conf spark.driver.extraJavaOptions=-Djava.library.path=/usr/local/lib
+          for i in $(seq 1 90); do
+            (exec 3<>/dev/tcp/127.0.0.1/15002) 2>/dev/null && break
+            sleep 1
+          done
+          go run -tags spark ./tools/sparkload 127.0.0.1:15002 \
+            tutorial/setup/load_conformance_spark.sql \
+            || { tail -40 spark-logs/*; exit 1; }
+
+      # A tier over the database the MobilityDuck step reads and a tier built with the
+      # Spark backend over the Spark Connect server above, asked the same requests.
+      - name: The tier answers the same over MobilityDB and MobilitySpark
+        run: |
+          go build -tags spark -o mfapi-spark .
+          MFAPI_PORT=8193 MFAPI_DSN="${MFAPI_DSN/\/mfapi?//mfapi_engines?}" \
+            ./mfapi-engines > tier-mobilitydb-2.log 2>&1 &
+          MFAPI_PORT=8194 MFAPI_DSN="spark://127.0.0.1:15002" \
+            ./mfapi-spark > tier-mobilityspark.log 2>&1 &
+          for port in 8193 8194; do
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null "http://127.0.0.1:$port/collections" && break
+              sleep 1
+            done
+          done
+          rc=0
+          python3 tools/compare_engines.py http://127.0.0.1:8193 http://127.0.0.1:8194 engines-spark.diff || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            cat engines-spark.diff/*.diff
+            tail -20 tier-mobilitydb-2.log tier-mobilityspark.log spark-logs/*
+          fi
+          exit $rc

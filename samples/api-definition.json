@@ -302,6 +302,23 @@
               "type": "boolean"
             },
             "style": "form"
+          },
+          {
+            "description": "The members the features are answered without. geometry leaves out the temporal geometry and answers a null geometry; the identifier, properties, bbox and time of each feature stay.",
+            "explode": false,
+            "in": "query",
+            "name": "exclude-properties",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "geometry"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
           }
         ],
         "responses": {

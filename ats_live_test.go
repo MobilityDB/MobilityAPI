@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -403,6 +404,48 @@ func TestATSLiveQueryParameters(t *testing.T) {
 	if rec := atsDo(t, mux, "GET", items+"?subTrajectory=true", ""); rec.Code != 400 {
 		t.Errorf("subTrajectory without a bounded interval = %d, want 400 (%s)",
 			rec.Code, rec.Body.String())
+	}
+}
+
+// exclude-properties=geometry answers the features of the same request without
+// their trajectories: every other member is the one the request without the
+// parameter answers.
+func TestLiveItemsWithoutGeometry(t *testing.T) {
+	mux, done := atsLiveMux(t)
+	defer done()
+	const items = "/collections/conformance/items"
+	features := func(path string) []map[string]any {
+		t.Helper()
+		rec := atsDo(t, mux, "GET", path, "")
+		var fc struct {
+			Features []map[string]any `json:"features"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &fc) != nil || len(fc.Features) == 0 {
+			t.Fatalf("GET %s = %d, no feature (%s)", path, rec.Code, rec.Body.String())
+		}
+		return fc.Features
+	}
+	const window = "datetime=2026-01-01T08:00:00Z/2026-01-01T08:20:00Z"
+	for _, filter := range []string{"", window, window + "&subTrajectory=true"} {
+		whole := features(items + "?" + filter)
+		for _, f := range whole {
+			if f["temporalGeometry"] == nil {
+				t.Errorf("%q: a feature without exclude-properties holds no temporalGeometry", filter)
+			}
+			delete(f, "temporalGeometry")
+			f["geometry"] = nil
+		}
+		if got := features(items + "?exclude-properties=geometry&" + filter); !reflect.DeepEqual(got, whole) {
+			t.Errorf("%q: without the geometry the features are %v, want %v", filter, got, whole)
+		}
+	}
+	// The next link of a full page asks for the following page the same way
+	rec := atsDo(t, mux, "GET", items+"?exclude-properties=geometry&limit=1", "")
+	if !strings.Contains(rec.Body.String(), "exclude-properties=geometry&limit=1") {
+		t.Errorf("the next link drops exclude-properties: %s", rec.Body.String())
+	}
+	if rec := atsDo(t, mux, "GET", items+"?exclude-properties=name", ""); rec.Code != 400 {
+		t.Errorf("exclude-properties=name = %d, want 400 (%s)", rec.Code, rec.Body.String())
 	}
 }
 

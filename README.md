@@ -32,7 +32,7 @@ The tier translates between OGC API – Moving Features requests/responses and M
 |---|---|---|
 | GET | `/` · `/api` · `/conformance` | Landing page, OpenAPI document, conformance declaration |
 | GET · POST · PUT · DELETE | `/collections` · `/collections/{cid}` | List, register, replace and delete collections (spatial + temporal extent) |
-| GET | `/collections/{cid}/items` | Moving features, streamed and keyset-paged, with `bbox` / `datetime` / `subtrajectory` filters |
+| GET | `/collections/{cid}/items` | Moving features, streamed and keyset-paged, with `bbox` / `datetime` / `subtrajectory` filters; `exclude-properties=geometry` lists them without their trajectories |
 | GET · POST · PUT · DELETE | `/collections/{cid}/items/{fid}` | Read, replace and delete a moving feature; `POST` on the collection creates one from a MovingFeatureJSON body |
 | GET · POST | `/collections/{cid}/items/{fid}/tgsequence` | Temporal geometry sequence (`TemporalGeometrySequence`); members are the trajectory's gap-separated sequences, each with a 1-based `id`; `POST` appends a temporally-disjoint member |
 | DELETE | `/collections/{cid}/items/{fid}/tgsequence/{tgid}` | Delete a temporal primitive geometry (member sequence) by `id` |

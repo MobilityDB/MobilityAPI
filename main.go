@@ -915,6 +915,23 @@ func itemFilters(tbl, typ string, srid int, q map[string][]string) (where string
 	return where, tgExpr, args, nil
 }
 
+// excludesGeometry reads the exclude-properties parameter, a comma-separated
+// list of the members a feature is answered without. The geometry is the one
+// member that can be left out; any other name is refused, since an answer that
+// still holds the member would not be what the request asks for.
+func excludesGeometry(q map[string][]string) (bool, error) {
+	v := first(q, "exclude-properties")
+	if v == "" {
+		return false, nil
+	}
+	for _, name := range strings.Split(v, ",") {
+		if strings.TrimSpace(name) != "geometry" {
+			return false, errors.New("exclude-properties admits geometry alone")
+		}
+	}
+	return true, nil
+}
+
 // streamItems writes the FeatureCollection incrementally from a server-side
 // cursor: bounded memory for any result size; keyset next link for paging.
 func streamItems(w http.ResponseWriter, r *http.Request) {
@@ -939,11 +956,21 @@ func streamItems(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, ferr.Error())
 		return
 	}
+	noGeometry, ferr := excludesGeometry(q)
+	if ferr != nil {
+		httpErr(w, 400, ferr.Error())
+		return
+	}
 	args = append(args, limit)
 	lp := "$" + itoa(len(args))
 	generic := collectionGeneric(r.Context(), tbl)
 	fc := featCols(generic)
-	sql := "SELECT id, " + propSel(generic) + ", Xmin(b),Ymin(b),Xmax(b),Ymax(b),CAST(Tmin(b) AS text),CAST(Tmax(b) AS text), asMFJSON(g) FROM (" +
+	// A page without the geometry never asks the engine to write one
+	mfjson := "asMFJSON(g)"
+	if noGeometry {
+		mfjson = "CAST('' AS text)"
+	}
+	sql := "SELECT id, " + propSel(generic) + ", Xmin(b),Ymin(b),Xmax(b),Ymax(b),CAST(Tmin(b) AS text),CAST(Tmax(b) AS text), " + mfjson + " FROM (" +
 		"SELECT " + fc + ", g, " + boxOf(typ, "g") + " AS b FROM (" +
 		"SELECT " + fc + ", " + tgExpr + " AS g FROM " + ident(tbl) + " " + where +
 		" ORDER BY id LIMIT " + lp + ") i) s ORDER BY id"
@@ -1739,6 +1766,9 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 	subTemporalValueParam := param("subTemporalValue", "query",
 		"Only a subsequence of the temporal property clipped to the datetime interval is returned. The datetime parameter is then a bounded interval and the leaf parameter is not used.",
 		map[string]any{"type": "boolean", "default": false})
+	excludePropertiesParam := param("exclude-properties", "query",
+		"The members the features are answered without. geometry leaves out the temporal geometry and answers a null geometry; the identifier, properties, bbox and time of each feature stay.",
+		map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"geometry"}}})
 	withParams := func(o map[string]any, params ...map[string]any) map[string]any {
 		o["parameters"] = params
 		return o
@@ -1764,7 +1794,7 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			},
 			"/collections/{cid}/items": map[string]any{
 				"get": withParams(op("Moving features (streamed, keyset-paged; bbox/datetime/subtrajectory filters)"),
-					limitParam, bboxParam, datetimeParam, subTrajectoryParam),
+					limitParam, bboxParam, datetimeParam, subTrajectoryParam, excludePropertiesParam),
 				"post": op("Insert a moving feature"),
 			},
 			"/collections/{cid}/items/{fid}": map[string]any{

@@ -39,6 +39,7 @@ REQUESTS = [
     "/collections/conformance/items?limit=1",
     "/collections/conformance/items?bbox=574500,6219500,577000,6221000",
     "/collections/conformance/items?datetime=2026-01-01T08:05:00Z/2026-01-01T08:30:00Z",
+    "/collections/conformance/items?exclude-properties=geometry",
     "/collections/conformance/items/1",
     "/collections/conformance/items/1/tgsequence",
     "/collections/conformance/items/1/tgsequence?datetime=2026-01-01T08:05:00Z/2026-01-01T08:30:00Z",

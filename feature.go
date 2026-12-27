@@ -34,7 +34,7 @@ type mfFeature struct {
 	TRS              trsLink         `json:"trs"`
 	Bbox             []float64       `json:"bbox"`
 	Time             []string        `json:"time"`
-	TemporalGeometry json.RawMessage `json:"temporalGeometry"`
+	TemporalGeometry json.RawMessage `json:"temporalGeometry,omitempty"`
 	Geometry         json.RawMessage `json:"geometry,omitempty"`
 	Links            []ogcLink       `json:"links"`
 }
@@ -83,6 +83,9 @@ var trsGregorian = trsLink{Type: "Link", Properties: map[string]string{
 // buildFeature assembles one MovingFeature. tgeom is the asMFJSON text and geom
 // the trajectory GeoJSON (nil to omit); both are rewritten by ogcify to the OGC
 // interpolation/crs vocabulary. props is the already-serialized properties JSON.
+// An empty tgeom is the feature without its geometry (#excludesGeometry): it
+// carries no temporalGeometry, and a null geometry as GeoJSON writes the
+// geometry of a feature that states none.
 func buildFeature(id int64, props json.RawMessage, srid int, bbox []float64, tmin, tmax string, tgeom, geom []byte, cid string) ([]byte, error) {
 	f := mfFeature{
 		Type: "Feature", ID: strconv.FormatInt(id, 10),
@@ -93,6 +96,9 @@ func buildFeature(id int64, props json.RawMessage, srid int, bbox []float64, tmi
 		Time:             []string{rfc3339(tmin), rfc3339(tmax)},
 		TemporalGeometry: json.RawMessage(ogcify(string(tgeom))),
 		Links:            []ogcLink{{Rel: "self", Href: "/collections/" + cid + "/items/" + strconv.FormatInt(id, 10)}},
+	}
+	if len(tgeom) == 0 {
+		f.Geometry = json.RawMessage("null")
 	}
 	if geom != nil {
 		f.Geometry = json.RawMessage(ogcify(string(geom)))

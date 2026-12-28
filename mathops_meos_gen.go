@@ -7,60 +7,67 @@
 //	go run ./tools/codegen -catalog <meos-idl.json> -o-meos mathops_meos_gen.go
 //
 // One case per operation the catalog states over a temporal number, calling the
-// MEOS symbol the catalog names. An operation whose further parameter has a type
-// the single value a query carries cannot fill, an interval or an
-// interpolation, gets no case.
+// GoMEOS function of the MEOS symbol the catalog names. An operation whose
+// further parameter has a type the single value a query carries cannot fill, an
+// interval or an interpolation, gets no case.
 
 package main
 
-/*
-#cgo pkg-config: meos
-#include <meos.h>
-*/
-import "C"
+import (
+	"runtime"
+
+	"github.com/MobilityDB/GoMEOS/functions"
+	"github.com/MobilityDB/GoMEOS/types"
+)
 
 // callMathOp applies the operation named by its SQL name to a temporal number,
 // filling any further parameter from arg. It answers false when the operation
 // is not one this dispatch serves, which the caller reports as an unknown
 // operation rather than as a failed call.
-func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, bool) {
+func callMathOp(sqlName string, value *types.TFloat, arg float64) (*types.TFloat, bool, error) {
+	defer runtime.KeepAlive(value)
+	temp := functions.TemporalFromPointer(value.Pointer())
+	var res *functions.Temporal
+	var err error
 	switch sqlName {
 	case "abs":
-		return C.tnumber_abs(temp), true
+		res, err = functions.TnumberAbs(temp)
 	case "ceil":
-		return C.tfloat_ceil(temp), true
+		res, err = functions.TfloatCeil(temp)
 	case "cos":
-		return C.tfloat_cos(temp), true
+		res, err = functions.TfloatCos(temp)
 	case "degrees":
-		return C.tfloat_degrees(temp, arg != 0), true
+		res, err = functions.TfloatDegrees(temp, arg != 0)
 	case "derivative":
-		return C.temporal_derivative(temp), true
+		res, err = functions.TemporalDerivative(temp)
 	case "exp":
-		return C.tfloat_exp(temp), true
+		res, err = functions.TfloatExp(temp)
 	case "floor":
-		return C.tfloat_floor(temp), true
+		res, err = functions.TfloatFloor(temp)
 	case "ln":
-		return C.tfloat_ln(temp), true
+		res, err = functions.TfloatLn(temp)
 	case "log10":
-		return C.tfloat_log10(temp), true
+		res, err = functions.TfloatLog10(temp)
 	case "radians":
-		return C.tfloat_radians(temp), true
+		res, err = functions.TfloatRadians(temp)
 	case "round":
-		return C.temporal_round(temp, C.int(arg)), true
+		res, err = functions.TemporalRound(temp, int(arg))
 	case "sin":
-		return C.tfloat_sin(temp), true
+		res, err = functions.TfloatSin(temp)
 	case "tAdd":
-		return C.add_tfloat_float(temp, C.double(arg)), true
+		res, err = functions.AddTfloatFloat(temp, arg)
 	case "tDiv":
-		return C.div_tfloat_float(temp, C.double(arg)), true
+		res, err = functions.DivTfloatFloat(temp, arg)
 	case "tMul":
-		return C.mul_tfloat_float(temp, C.double(arg)), true
+		res, err = functions.MulTfloatFloat(temp, arg)
 	case "tSub":
-		return C.sub_tfloat_float(temp, C.double(arg)), true
+		res, err = functions.SubTfloatFloat(temp, arg)
 	case "tan":
-		return C.tfloat_tan(temp), true
+		res, err = functions.TfloatTan(temp)
 	case "trend":
-		return C.tnumber_trend(temp), true
+		res, err = functions.TnumberTrend(temp)
+	default:
+		return nil, false, nil
 	}
-	return nil, false
+	return types.TFloatFromPointer(res.Pointer()), true, err
 }

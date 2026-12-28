@@ -1,8 +1,8 @@
 name: Refresh the generated tables from MobilityDB master
 
 # On a schedule (and on demand) MEOS-API's refresh-binding action derives the MEOS catalog at
-# MobilityDB master, regenerates catalog_gen.go and mathops_meos_gen.go by tools/refresh.conf's
-# GEN_CMD, and opens a pull request adding GEN_PATHS when they drifted, so a MEOS change reaches
+# MobilityDB master, moves go.mod to the main branch of GoMEOS and regenerates catalog_gen.go and
+# mathops_meos_gen.go by tools/refresh.conf's GEN_CMD, and opens a pull request adding GEN_PATHS when they drifted, so a MEOS change reaches
 # the tier as a pull request rather than as a failing check on the next unrelated one, as the
 # tpcpoint interpolation did. The generator runs with the Go go.mod names, as go.yml runs it;
 # every other fact is the recipe's.

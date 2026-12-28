@@ -28,8 +28,8 @@ writes it, and how MobilityAPI meets each part of it.
   - `rasterTypes`: the types a raster collection holds, `raster` and `raquet`, each the SQL type of a
     struct of the family `RASTER`, with the SQL functions MobilityDB declares over it, counted by the
     rule of MobilityDB's `tools/raster_matrix.py`.
-- `mathops_meos_gen.go`, behind the `meos` build tag: the cgo call of each operation of `mathOps`, so
-  a MEOS rename is a compile error rather than a wrong call. `argConversions` fills a `double`, an
+- `mathops_meos_gen.go`, behind the `meos` build tag: the
+  [GoMEOS](https://github.com/MobilityDB/GoMEOS) call of each operation of `mathOps`, so a MEOS rename is a compile error rather than a wrong call. `argConversions` fills a `double`, an
   `int` and a `bool` from the one value a query carries; `argUnfillable` states the types one value
   cannot fill, an interval and an interpolation, whose 3 operations get no call. A type in neither
   stops the generator, naming the function that takes it.
@@ -50,23 +50,23 @@ go run ./tools/codegen -o catalog_gen.go -o-meos mathops_meos_gen.go
    temporal types, and those of the family `RASTER` over its 2 raster types. No list of headers is
    kept and no build option drops a family: a type or an operation MEOS adds reaches the tables with
    the next catalog.
-2. **A binding has two layers.** The tier's low layer is cgo, behind the `meos` build tag: the
-   generated `mathops_meos_gen.go`, and the stream engine (`stream_engine_meos.go`,
-   `stream_geometry_meos.go`), which calls 42 MEOS functions. Its user-facing layer is the endpoints of
+2. **A binding has two layers.** The tier's low layer is GoMEOS, behind the `meos` build tag: the
+   generated `mathops_meos_gen.go` and the stream engine (`stream_engine_meos.go`,
+   `stream_geometry_meos.go`) call MEOS through its `types` and `functions` packages, and the tier
+   holds no cgo of its own. Its user-facing layer is the endpoints of
    OGC API – Moving Features, which call the SQL functions of the engine behind the tier, MobilityDB,
    or MobilityDuck and MobilitySpark under the `duckdb` and `spark` build tags, by the SQL names the
    catalog states. Every function either layer calls is of the public API; none is of the
    `meos_internal` group.
-3. **A function is declared from its catalog signature.** MobilityAPI departs from this part. cgo
-   takes the prototype of each MEOS function it calls from the headers the preambles include,
-   through `pkg-config: meos`: `meos.h`, and in `stream_geometry_meos.go` also `meos_geo.h`,
-   `meos_cbuffer.h` and `meos_rgeo.h`.
+3. **A function is declared from its catalog signature.** MobilityAPI declares no MEOS function:
+   GoMEOS does, from the catalog.
 4. **A binding generates from the catalog of the MEOS it builds against.** `.github/workflows/go.yml`
    derives the catalog through MEOS-API's `provision-meos` action at `MOBILITYDB_REF`, master or the
    commit a dispatch names, regenerates both files and fails when they differ from the committed
    ones. Its test job builds libmeos from the same commit through the same action
-   (`build-libmeos: "true"`) and runs `go test -tags meos` against it.
-   `.github/workflows/meos-surface-refresh.yml` regenerates both files on its schedule through
+   (`build-libmeos: "true"`) and runs `go test -tags meos` against it, which compiles the GoMEOS
+   commit `go.mod` names against that libmeos. `.github/workflows/meos-surface-refresh.yml` moves
+   `go.mod` to the main branch of GoMEOS and regenerates both files on its schedule through
    MEOS-API's refresh action, by `GEN_CMD` and `GEN_PATHS` in `tools/refresh.conf`.
 5. **A binding's object layer is generated from the catalog's object model.** A service has no
    object layer: the catalog's object model does not apply to MobilityAPI, whose user-facing layer is
@@ -94,9 +94,5 @@ tables:
   `tPropType` with the MEOS type and the token `temporalTypes` carries, that no spatial type
   resolves, since a spatial value is a moving feature's geometry, and that the store's value columns
   are one per scalar type.
-- The stream engine, `stream_engine_meos.go` and `stream_geometry_meos.go`.
-
-## What is open
-
-- Rule 3: a cgo preamble includes a header only for the types it defines, and declares the
-  prototype it calls from the catalog signature.
+- The stream engine, `stream_engine_meos.go` and `stream_geometry_meos.go`: the windows of a query
+  and the GoMEOS methods each aggregation calls.

@@ -505,7 +505,7 @@ type temporalType struct {
 func main() {
 	path := flag.String("catalog", "tools/codegen/meos-idl.json", "the MEOS-API catalog")
 	out := flag.String("o", "catalog_gen.go", "file to write")
-	outMeos := flag.String("o-meos", "mathops_meos_gen.go", "file to write the cgo dispatch to")
+	outMeos := flag.String("o-meos", "mathops_meos_gen.go", "file to write the dispatch of the math operations to")
 	flag.Parse()
 
 	raw, err := os.ReadFile(*path)
@@ -676,14 +676,14 @@ func mathOperations(fns []function) ([]mathOperation, error) {
 	return out, nil
 }
 
-// argConversions turn the one float64 a continuous query carries into the C
-// value a MEOS function's further parameter takes, keyed by the canonical
-// spelling of the parameter's type, so a typedef the catalog resolves to one of
-// these types is filled as that type.
+// argConversions turn the one float64 a continuous query carries into the Go
+// value GoMEOS takes for a MEOS function's further parameter, keyed by the
+// canonical spelling of the parameter's type, so a typedef the catalog resolves
+// to one of these types is filled as that type.
 var argConversions = map[string]string{
 	"":       "",
-	"double": "C.double(arg)",
-	"int":    "C.int(arg)",
+	"double": "arg",
+	"int":    "int(arg)",
 	"bool":   "arg != 0",
 }
 
@@ -696,8 +696,22 @@ var argUnfillable = map[string]string{
 	"interpType":       "an interpolation is an enumeration, not a number",
 }
 
-// renderDispatch writes the cgo call for each operation, which is what keeps
-// the C symbol behind an operation out of hand-written code: the symbol comes
+// goName answers the name GoMEOS gives a MEOS function, each word of its C name
+// capitalized (tfloat_log10 as TfloatLog10), as _go_name of its tools/codegen.py
+// writes it. That rule keeps a few initialisms in upper case, which no operation
+// of a temporal number carries; a name it writes otherwise does not compile.
+func goName(symbol string) string {
+	var b strings.Builder
+	for _, w := range strings.Split(symbol, "_") {
+		if w != "" {
+			b.WriteString(strings.ToUpper(w[:1]) + w[1:])
+		}
+	}
+	return b.String()
+}
+
+// renderDispatch writes the GoMEOS call for each operation, which is what keeps
+// the MEOS function behind an operation out of hand-written code: its name comes
 // from the catalog, and a MEOS rename becomes a compile error here rather than
 // a wrong call. It answers the source and how many operations it serves.
 func renderDispatch(ops []mathOperation) ([]byte, int, error) {
@@ -711,23 +725,28 @@ func renderDispatch(ops []mathOperation) ([]byte, int, error) {
 //	go run ./tools/codegen -catalog <meos-idl.json> -o-meos mathops_meos_gen.go
 //
 // One case per operation the catalog states over a temporal number, calling the
-// MEOS symbol the catalog names. An operation whose further parameter has a type
-// the single value a query carries cannot fill, an interval or an
-// interpolation, gets no case.
+// GoMEOS function of the MEOS symbol the catalog names. An operation whose
+// further parameter has a type the single value a query carries cannot fill, an
+// interval or an interpolation, gets no case.
 
 package main
 
-/*
-#cgo pkg-config: meos
-#include <meos.h>
-*/
-import "C"
+import (
+	"runtime"
+
+	"github.com/MobilityDB/GoMEOS/functions"
+	"github.com/MobilityDB/GoMEOS/types"
+)
 
 // callMathOp applies the operation named by its SQL name to a temporal number,
 // filling any further parameter from arg. It answers false when the operation
 // is not one this dispatch serves, which the caller reports as an unknown
 // operation rather than as a failed call.
-func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, bool) {
+func callMathOp(sqlName string, value *types.TFloat, arg float64) (*types.TFloat, bool, error) {
+	defer runtime.KeepAlive(value)
+	temp := functions.TemporalFromPointer(value.Pointer())
+	var res *functions.Temporal
+	var err error
 	switch sqlName {
 `)
 	called := 0
@@ -739,13 +758,15 @@ func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, boo
 		called++
 		fmt.Fprintf(&b, "\tcase %q:\n", op.SQLName)
 		if conv == "" {
-			fmt.Fprintf(&b, "\t\treturn C.%s(temp), true\n", op.Symbol)
+			fmt.Fprintf(&b, "\t\tres, err = functions.%s(temp)\n", goName(op.Symbol))
 		} else {
-			fmt.Fprintf(&b, "\t\treturn C.%s(temp, %s), true\n", op.Symbol, conv)
+			fmt.Fprintf(&b, "\t\tres, err = functions.%s(temp, %s)\n", goName(op.Symbol), conv)
 		}
 	}
-	b.WriteString(`	}
-	return nil, false
+	b.WriteString(`	default:
+		return nil, false, nil
+	}
+	return types.TFloatFromPointer(res.Pointer()), true, err
 }
 `)
 	src, err := format.Source(b.Bytes())
@@ -753,7 +774,7 @@ func callMathOp(sqlName string, temp *C.Temporal, arg float64) (*C.Temporal, boo
 }
 
 // render writes catalog_gen.go, the tables the tier reads, as #renderDispatch
-// writes the cgo dispatch: the temporal types with their functions, the boxes,
+// writes the dispatch: the temporal types with their functions, the boxes,
 // the math operations, the raster types with their functions, and the
 // alternative names of the SQL functions (#altNames).
 func render(types map[string]temporalType, funcs map[string][]string, regions map[string][]string, ops []mathOperation,

@@ -1,9 +1,9 @@
 //go:build meos
 
 // meosEngine is the default streaming engine: it runs MEOS in process through
-// cgo, applying each lifted operation to a stream record the way a Flink/Spark
+// GoMEOS, applying each lifted operation to a stream record the way a Flink/Spark
 // operator would call a JMEOS UDF — no SQL, no database in the loop. It is
-// built only under `-tags meos` (it links libmeos via cgo), so the default
+// built only under `-tags meos` (GoMEOS links libmeos via cgo), so the default
 // build stays cgo-free; the cluster engines (Flink/Kafka/Spark) plug into the
 // same StreamEngine seam.
 //
@@ -18,13 +18,6 @@
 // pointwise), so a continuous transform introduces no approximation.
 package main
 
-/*
-#cgo pkg-config: meos
-#include <stdlib.h>
-#include <meos.h>
-*/
-import "C"
-
 import (
 	"context"
 	"fmt"
@@ -33,7 +26,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
+
+	"github.com/MobilityDB/GoMEOS/functions"
+	"github.com/MobilityDB/GoMEOS/types"
 )
 
 // defaultStreamEngine returns the in-process engine. MEOS is initialised on the
@@ -42,34 +37,40 @@ func defaultStreamEngine() (StreamEngine, error) {
 	return &meosEngine{}, nil
 }
 
-// meosProcess guards the process-global half of the lifecycle.
-var meosProcess sync.Once
+// meosProcess guards the process-global half of the lifecycle, and
+// meosProcessErr is what it answered.
+var (
+	meosProcess    sync.Once
+	meosProcessErr error
+)
 
 // initMEOSProcess installs the allocator and the process-global error handler
 // once for the tier. meos_initialize installs the default handler, which ends
 // the process on a MEOS error, so the no-exit handler is installed after it: a
 // malformed record must fail its query, not the tier.
-func initMEOSProcess() {
+func initMEOSProcess() error {
 	meosProcess.Do(func() {
-		C.meos_initialize()
-		C.meos_initialize_noexit_error_handler()
+		if meosProcessErr = functions.MeosInitialize(); meosProcessErr == nil {
+			meosProcessErr = functions.MeosInitializeNoexitErrorHandler()
+		}
 	})
+	return meosProcessErr
 }
 
 // initMEOSThread initialises the thread-local caches of the calling locked OS
 // thread, and finalizeMEOSThread releases them. Each runs exactly once per
 // thread: the query's goroutine never unlocks its thread, so the thread ends
 // with the query and serves no second one.
-func initMEOSThread() {
-	utc := C.CString("UTC")
-	defer C.free(unsafe.Pointer(utc))
-	C.meos_initialize_timezone(utc)
-	C.meos_initialize_collation()
+func initMEOSThread() error {
+	if err := functions.MeosInitializeTimezone("UTC"); err != nil {
+		return err
+	}
+	return functions.MeosInitializeCollation()
 }
 
 func finalizeMEOSThread() {
-	C.meos_finalize_collation()
-	C.meos_finalize_timezone()
+	_ = functions.MeosFinalizeCollation()
+	_ = functions.MeosFinalizeTimezone()
 }
 
 type meosEngine struct{}
@@ -106,10 +107,19 @@ func (e *meosEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan I
 // thread, so the caches are initialised and released exactly once on it.
 func (h *meosHandle) run(ctx context.Context, spec QuerySpec, source <-chan Instant, ready chan<- error) {
 	runtime.LockOSThread()
-	initMEOSProcess()
-	initMEOSThread()
-	defer finalizeMEOSThread()
 	defer close(h.results)
+	err := initMEOSProcess()
+	if err == nil {
+		defer finalizeMEOSThread()
+		err = initMEOSThread()
+	}
+	if err != nil {
+		h.setStatus("failed")
+		if ready != nil {
+			ready <- err
+		}
+		return
+	}
 	if spec.Kind == "geometry" {
 		h.runGeometry(ctx, spec, ready)
 		return
@@ -304,34 +314,33 @@ func (h *meosHandle) emit(ctx context.Context, ev Event) bool {
 // source serialises it.
 func liftInstant(op string, arg float64, in Instant) (Instant, error) {
 	txt := strconv.FormatFloat(in.V, 'g', -1, 64) + "@2000-01-01 00:00:00+00"
-	cs := C.CString(txt)
-	defer C.free(unsafe.Pointer(cs))
-	temp := C.tfloat_in(cs)
-	if temp == nil {
-		return Instant{}, fmt.Errorf("tfloat_in failed for %q", txt)
+	temp, err := types.TFloatFromText(txt)
+	if err != nil {
+		return Instant{}, fmt.Errorf("MEOS cannot read %q: %w", txt, err)
 	}
-	defer C.free(unsafe.Pointer(temp))
+	defer temp.Free()
 
 	info, lifted := liftedOps[op]
 	if !lifted {
 		return Instant{}, fmt.Errorf("unknown operation %q", op)
 	}
-	res, served := callMathOp(info.sqlName, temp, arg)
+	res, served, err := callMathOp(info.sqlName, temp, arg)
 	if !served {
 		return Instant{}, fmt.Errorf("the operation %q names the MEOS function %q, which this build does not call", op, info.sqlName)
 	}
+	if err != nil {
+		return Instant{}, fmt.Errorf("operation %q: %w", op, err)
+	}
 	if res == nil {
-		return Instant{}, fmt.Errorf("operation %q produced no result (domain error?)", op)
+		return Instant{}, fmt.Errorf("operation %q produced no result", op)
 	}
-	defer C.free(unsafe.Pointer(res))
+	defer res.Free()
 
-	var size C.size_t
-	out := C.temporal_out(res, C.int(15), &size)
-	if out == nil {
-		return Instant{}, fmt.Errorf("operation %q produced a result MEOS cannot write", op)
+	out, err := res.AsText(15)
+	if err != nil {
+		return Instant{}, fmt.Errorf("operation %q produced a result MEOS cannot write: %w", op, err)
 	}
-	defer C.free(unsafe.Pointer(out))
-	return parseInstantText(C.GoStringN(out, C.int(size-1)), in.T)
+	return parseInstantText(out, in.T)
 }
 
 // parseInstantText reads MEOS's "value@timestamp" output back into an Instant,
@@ -348,10 +357,6 @@ func parseInstantText(s, t string) (Instant, error) {
 	return Instant{T: t, V: v}, nil
 }
 
-// windowAggregate computes one aggregation over a window's values through MEOS.
-// The window's values are assembled into a discrete tfloat at synthetic, ordered
-// timestamps (the aggregate is value-based, so the times only order the records),
-// and the MEOS accessor for the aggregation is applied.
 // windowAggregate computes one aggregation over a window's values through MEOS,
 // dispatching on the property type.
 func windowAggregate(ptype, agg string, win []Instant) (any, int, error) {
@@ -385,51 +390,39 @@ func synthWindowText(win []Instant, value func(Instant) string) string {
 	return b.String()
 }
 
+// numAggregate computes COUNT / MIN / MAX / AVG / SUM over a window of numbers.
 func numAggregate(agg string, win []Instant) (any, int, error) {
-	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	var b strings.Builder
-	b.WriteByte('{')
-	for i, in := range win {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		ts := base.Add(time.Duration(i)*time.Second).Format("2006-01-02 15:04:05") + "+00"
-		b.WriteString(strconv.FormatFloat(in.V, 'g', -1, 64))
-		b.WriteByte('@')
-		b.WriteString(ts)
+	t, err := types.TFloatFromText(synthWindowText(win, func(in Instant) string {
+		return strconv.FormatFloat(in.V, 'g', -1, 64)
+	}))
+	if err != nil {
+		return nil, 0, fmt.Errorf("MEOS cannot read the window: %w", err)
 	}
-	b.WriteByte('}')
-
-	cs := C.CString(b.String())
-	defer C.free(unsafe.Pointer(cs))
-	t := C.tfloat_in(cs)
-	if t == nil {
-		return 0, 0, fmt.Errorf("tfloat_in failed for the window")
+	defer t.Free()
+	n, err := t.NumInstants()
+	if err != nil {
+		return nil, 0, err
 	}
-	defer C.free(unsafe.Pointer(t))
-	n := int(C.temporal_num_instants(t))
-
+	var val float64
 	switch agg {
 	case "COUNT":
-		return float64(n), n, nil
+		val = float64(n)
 	case "MIN":
-		return float64(C.tfloat_min_value(t)), n, nil
+		val, err = t.MinValue()
 	case "MAX":
-		return float64(C.tfloat_max_value(t)), n, nil
+		val, err = t.MaxValue()
 	case "AVG":
-		return float64(C.tnumber_avg_value(t)), n, nil
+		val, err = t.AvgValue()
 	case "SUM":
-		var cnt C.int
-		arr := C.tfloat_values(t, &cnt)
-		defer C.free(unsafe.Pointer(arr))
-		vals := unsafe.Slice((*C.double)(arr), int(cnt))
-		sum := 0.0
+		var vals []float64
+		vals, err = t.Values()
 		for _, v := range vals {
-			sum += float64(v)
+			val += v
 		}
-		return sum, n, nil
+	default:
+		return nil, n, fmt.Errorf("unknown aggregation %q", agg)
 	}
-	return 0, n, fmt.Errorf("unknown aggregation %q", agg)
+	return val, n, err
 }
 
 // escapeText renders a text value as a quoted MEOS text literal.
@@ -441,31 +434,25 @@ func escapeText(s string) string {
 
 // textAggregate computes COUNT / COUNT_DISTINCT over a TText window.
 func textAggregate(agg string, win []Instant) (any, int, error) {
-	cs := C.CString(synthWindowText(win, func(in Instant) string { return escapeText(in.S) }))
-	defer C.free(unsafe.Pointer(cs))
-	t := C.ttext_in(cs)
-	if t == nil {
-		return nil, 0, fmt.Errorf("ttext_in failed for the window")
+	t, err := types.TTextFromText(synthWindowText(win, func(in Instant) string { return escapeText(in.S) }))
+	if err != nil {
+		return nil, 0, fmt.Errorf("MEOS cannot read the window: %w", err)
 	}
-	defer C.free(unsafe.Pointer(t))
-	n := int(C.temporal_num_instants(t))
+	defer t.Free()
+	n, err := t.NumInstants()
+	if err != nil {
+		return nil, 0, err
+	}
 	switch agg {
 	case "COUNT":
 		return float64(n), n, nil
 	case "COUNT_DISTINCT":
-		var cnt C.int
-		arr := C.ttext_values(t, &cnt)
-		defer C.free(unsafe.Pointer(arr))
-		texts := unsafe.Slice(arr, int(cnt))
+		texts, err := t.Values()
 		set := map[string]struct{}{}
 		for _, tx := range texts {
-			var size C.size_t
-			cstr := C.text_out(tx, &size)
-			set[C.GoStringN(cstr, C.int(size-1))] = struct{}{}
-			C.free(unsafe.Pointer(cstr))
-			C.free(unsafe.Pointer(tx))
+			set[tx] = struct{}{}
 		}
-		return float64(len(set)), n, nil
+		return float64(len(set)), n, err
 	}
 	return nil, n, fmt.Errorf("unknown aggregation %q", agg)
 }
@@ -473,26 +460,27 @@ func textAggregate(agg string, win []Instant) (any, int, error) {
 // boolAggregate computes COUNT / ANY / ALL / COUNT_TRUE / COUNT_FALSE over a
 // TBool window.
 func boolAggregate(agg string, win []Instant) (any, int, error) {
-	cs := C.CString(synthWindowText(win, func(in Instant) string {
+	t, err := types.TBoolFromText(synthWindowText(win, func(in Instant) string {
 		if in.S == "t" || in.S == "true" {
 			return "t"
 		}
 		return "f"
 	}))
-	defer C.free(unsafe.Pointer(cs))
-	t := C.tbool_in(cs)
-	if t == nil {
-		return nil, 0, fmt.Errorf("tbool_in failed for the window")
+	if err != nil {
+		return nil, 0, fmt.Errorf("MEOS cannot read the window: %w", err)
 	}
-	defer C.free(unsafe.Pointer(t))
-	n := int(C.temporal_num_instants(t))
-	var cnt C.int
-	arr := C.tbool_values(t, &cnt)
-	defer C.free(unsafe.Pointer(arr))
-	vals := unsafe.Slice((*byte)(unsafe.Pointer(arr)), int(cnt))
+	defer t.Free()
+	n, err := t.NumInstants()
+	if err != nil {
+		return nil, 0, err
+	}
+	vals, err := t.Values()
+	if err != nil {
+		return nil, 0, err
+	}
 	trueCount := 0
 	for _, v := range vals {
-		if v != 0 {
+		if v {
 			trueCount++
 		}
 	}

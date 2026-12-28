@@ -41,7 +41,7 @@ func TestAParameterIsFilledByItsCanonicalType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if called != 1 || !strings.Contains(string(src), "C.tfloat_scale(temp, C.int(arg))") {
+	if called != 1 || !strings.Contains(string(src), "functions.TfloatScale(temp, int(arg))") {
 		t.Fatalf("the dispatch serves %d operations, want the int32 parameter filled as an int:\n%s", called, src)
 	}
 }
@@ -60,7 +60,7 @@ func TestAnUnfillableParameterGetsNoCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if called != 0 || strings.Contains(string(src), "tfloat_shift") {
+	if called != 0 || strings.Contains(string(src), "TfloatShift") {
 		t.Fatalf("the dispatch serves %d operations, want none:\n%s", called, src)
 	}
 }

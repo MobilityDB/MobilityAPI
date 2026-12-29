@@ -103,6 +103,14 @@ func staMetadataDocument(w http.ResponseWriter, r *http.Request) {
 var staRequirements = []string{
 	"http://www.opengis.net/spec/sensorthings/2.0/req-class/datamodel/core",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/paths",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/select",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/select_distinct",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/format",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/expand",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/top",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/skip",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/pagination",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/count",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http/advertisement",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http/request_response",
 }

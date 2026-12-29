@@ -318,9 +318,7 @@ func TestLiveSensorThingsRefusals(t *testing.T) {
 		"Things/Datastreams":                      404,
 		"Features('1')":                           404,
 		"Datastreams('conformance:1:nothing')":    404,
-		"Things?$top=1":                           501,
 		"Observations?$filter=result%20gt%2012":   501,
-		"Things('conformance:1')?$select=name":    501,
 		"Things('conformance:1')/Datastreams?a=b": 200,
 		// 08:05 is between two instants: the value there is interpolated, and
 		// no observation is stated at it

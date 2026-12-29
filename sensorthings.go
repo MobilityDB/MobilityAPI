@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -143,26 +144,26 @@ var staRelate = map[string]func(staSel) staSel{
 func staSame(s staSel) staSel    { return s }
 func staThingOf(s staSel) staSel { return staSel{cid: s.cid, fid: s.fid} }
 
-// staSet is one entity set: how the identifier of an entity selects it, and how
-// the entities of a selection are read.
+// staSet is one entity set: how the identifier of an entity selects it, and the
+// SQL relations that hold the rows of a selection.
 type staSet struct {
-	key  func(id string) (staSel, bool)
-	read func(ctx context.Context, sel staSel, emit staEmit) error
+	key   func(id string) (staSel, bool)
+	parts func(ctx context.Context, sel staSel) ([]staPart, error)
 }
 
 // staSets are the entity sets of the core data model. A collection of moving
 // features states no feature of interest, whose relations are all optional, so
 // the sets of Features and of FeatureTypes are empty.
 var staSets = map[string]staSet{
-	"Things":              {staThingKey, staReadThings},
-	"Locations":           {staInstantKey, staReadLocations},
-	"HistoricalLocations": {staInstantKey, staReadHistoricalLocations},
-	"Datastreams":         {staDatastreamKey, staReadDatastreams},
-	"Sensors":             {staSensorKey, staReadSensors},
-	"ObservedProperties":  {staObservedPropertyKey, staReadObservedProperties},
-	"Observations":        {staObservationKey, staReadObservations},
-	"Features":            {staNoKey, staReadNone},
-	"FeatureTypes":        {staNoKey, staReadNone},
+	"Things":              {staThingKey, staThings},
+	"Locations":           {staInstantKey, staLocations},
+	"HistoricalLocations": {staInstantKey, staHistoricalLocations},
+	"Datastreams":         {staDatastreamKey, staDatastreams},
+	"Sensors":             {staSensorKey, staSensors},
+	"ObservedProperties":  {staObservedPropertyKey, staObservedProperties},
+	"Observations":        {staObservationKey, staObservations},
+	"Features":            {staNoKey, staNone},
+	"FeatureTypes":        {staNoKey, staNone},
 }
 
 // The identifiers. An id joins by colons what identifies the entity in the store:
@@ -311,11 +312,10 @@ func staCollections(ctx context.Context, sel staSel) ([]staCollection, error) {
 // staThingName is the name of a Thing: the name its properties state, or the
 // title of its collection and its identifier there.
 func staThingName(c staCollection, fid int64, props json.RawMessage) string {
-	var p struct {
-		Name any `json:"name"`
-	}
+	// A map keeps the case of a member, which a field of a struct does not
+	var p map[string]any
 	if json.Unmarshal(props, &p) == nil {
-		if s, ok := p.Name.(string); ok && s != "" {
+		if s, ok := p["name"].(string); ok && s != "" {
 			return s
 		}
 	}
@@ -360,37 +360,6 @@ func staScanFeature(rows Rows, generic bool, rest ...any) (fid int64, props json
 	var name *string
 	err = rows.Scan(append([]any{&fid, &mmsi, &name}, rest...)...)
 	return fid, typedProps(mmsi, name), err
-}
-
-// staReadThings reads the moving features of each collection as Things.
-func staReadThings(ctx context.Context, sel staSel, emit staEmit) error {
-	cols, err := staCollections(ctx, sel)
-	if err != nil {
-		return err
-	}
-	for _, c := range cols {
-		generic := collectionGeneric(ctx, c.cid)
-		var w staWhere
-		if sel.fid != nil {
-			w.add("id=$", *sel.fid)
-		}
-		if sel.last {
-			w.add("getTimestamp(endInstant("+staObserved("trip")+"))=CAST($ AS timestamptz)", sel.at)
-		}
-		err := staEach(ctx, "SELECT id, "+propSel(generic)+" FROM "+ident(c.cid)+w.String()+" ORDER BY id", w.args,
-			func(rows Rows) error {
-				fid, props, err := staScanFeature(rows, generic)
-				if err != nil {
-					return err
-				}
-				return emit(staNew("Things", staThingID(c.cid, fid),
-					staAttr{"name", staThingName(c, fid, props)}, staAttr{"properties", props}))
-			})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // staEach runs a query and hands each of its rows to read.
@@ -466,101 +435,6 @@ func staLocation(encoding, place string) any {
 	return json.RawMessage(place)
 }
 
-// staReadPositions reads the instants of the temporal geometry of each feature a
-// selection takes, in time order, with the place of each when asked for it.
-func staReadPositions(ctx context.Context, sel staSel, places bool,
-	emit func(c staCollection, fid int64, props json.RawMessage, at, encoding, place string) error) error {
-	cols, err := staCollections(ctx, sel)
-	if err != nil {
-		return err
-	}
-	for _, c := range cols {
-		place, encoding, ok := staPlace(c)
-		if !ok {
-			continue
-		}
-		if !places {
-			place, encoding = "''", "''"
-		}
-		generic := collectionGeneric(ctx, c.cid)
-		instants := "unnest(instants(" + staObserved("trip") + "))"
-		if sel.last {
-			instants = "endInstant(" + staObserved("trip") + ")"
-		}
-		var w, wt staWhere
-		if sel.fid != nil {
-			w.add("id=$", *sel.fid)
-		}
-		wt.args = w.args
-		if sel.at != "" {
-			wt.add("getTimestamp(i)=CAST($ AS timestamptz)", sel.at)
-		}
-		sql := "SELECT id, " + propSel(generic) + ", CAST(getTimestamp(i) AS text), " + encoding + ", " + place +
-			" FROM (SELECT " + featCols(generic) + ", " + instants + " AS i FROM " + ident(c.cid) + w.String() + ") s" +
-			wt.String() + " ORDER BY id, getTimestamp(i)"
-		err := staEach(ctx, sql, wt.args, func(rows Rows) error {
-			var at, enc, p *string
-			fid, props, err := staScanFeature(rows, generic, &at, &enc, &p)
-			if err != nil || at == nil || enc == nil || p == nil {
-				return err
-			}
-			return emit(c, fid, props, *at, *enc, *p)
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// staReadLocations reads the place of each instant of the features as a Location.
-func staReadLocations(ctx context.Context, sel staSel, emit staEmit) error {
-	return staReadPositions(ctx, sel, true,
-		func(c staCollection, fid int64, props json.RawMessage, at, encoding, place string) error {
-			key, err := staInstantID(at)
-			if err != nil {
-				return err
-			}
-			return emit(staNew("Locations", staThingID(c.cid, fid)+":"+key,
-				staAttr{"name", staThingName(c, fid, props) + " at " + rfc3339(at)},
-				staAttr{"encodingType", encoding}, staAttr{"location", staLocation(encoding, place)}))
-		})
-}
-
-// staReadHistoricalLocations reads each instant of the features as a
-// HistoricalLocation. A collection whose values have no place (#staPlace) has
-// none, since each links to at least one Location.
-func staReadHistoricalLocations(ctx context.Context, sel staSel, emit staEmit) error {
-	return staReadPositions(ctx, sel, false,
-		func(c staCollection, fid int64, _ json.RawMessage, at, _, _ string) error {
-			key, err := staInstantID(at)
-			if err != nil {
-				return err
-			}
-			return emit(staNew("HistoricalLocations", staThingID(c.cid, fid)+":"+key, staAttr{"time", rfc3339(at)}))
-		})
-}
-
-// staReadSensors reads each collection as the one Sensor of its Datastreams: a
-// Datastream links to exactly one (Table 11), and a collection of moving features
-// names none.
-func staReadSensors(ctx context.Context, sel staSel, emit staEmit) error {
-	cols, err := staCollections(ctx, sel)
-	if err != nil {
-		return err
-	}
-	for _, c := range cols {
-		members := []staAttr{{"name", c.title}}
-		if c.desc != "" {
-			members = append(members, staAttr{"description", c.desc})
-		}
-		if err := emit(staNew("Sensors", c.cid, members...)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // staProperties is the condition of a selection on the rows of mf_tproperty.
 func staProperties(sel staSel) *staWhere {
 	w := &staWhere{}
@@ -574,28 +448,6 @@ func staProperties(sel staSel) *staWhere {
 		w.add("name=$", *sel.name)
 	}
 	return w
-}
-
-// staReadObservedProperties reads each property name of a collection as an
-// ObservedProperty, which the Datastreams of its features that carry it share.
-// The store names no external definition of it, and the definition a resultType
-// states is both that of the ObservedProperty and its entity-id (clause 8.6), so
-// its definition is the URL of the entity.
-func staReadObservedProperties(ctx context.Context, sel staSel, emit staEmit) error {
-	if !tpropertyStored(ctx) {
-		return nil
-	}
-	w := staProperties(sel)
-	return staEach(ctx, "SELECT cid, name FROM mf_tproperty"+w.String()+" GROUP BY cid, name ORDER BY cid, name", w.args,
-		func(rows Rows) error {
-			var cid, name string
-			if err := rows.Scan(&cid, &name); err != nil {
-				return err
-			}
-			id := cid + ":" + name
-			return emit(staNew("ObservedProperties", id,
-				staAttr{"name", name}, staAttr{"definition", staLink("ObservedProperties", id)}))
-		})
 }
 
 // staResults is the SWE Common component that describes a value of each scalar
@@ -625,6 +477,8 @@ func staColumns(ctx context.Context) []staColumn {
 	return out
 }
 
+const staUnitCode = "https://vocabulary.uncefact.org/UnitMeasureCode#"
+
 // staUnit is the uom of a Quantity: a reference to the unit the store states, the
 // URI itself, or for a common code of UN/CEFACT its entry in the vocabulary
 // UN/CEFACT publishes. A property stating no unit has one that is not known,
@@ -634,50 +488,9 @@ func staUnit(uom string) map[string]string {
 	case uom == "":
 		return map[string]string{"href": "http://www.opengis.net/def/nil/OGC/0/unknown"}
 	case len(uom) == 3:
-		return map[string]string{"href": "https://vocabulary.uncefact.org/UnitMeasureCode#" + uom, "label": uom}
+		return map[string]string{"href": staUnitCode + uom, "label": uom}
 	}
 	return map[string]string{"href": uom}
-}
-
-// staReadDatastreams reads each stored temporal property as a Datastream.
-func staReadDatastreams(ctx context.Context, sel staSel, emit staEmit) error {
-	if !tpropertyStored(ctx) {
-		return nil
-	}
-	typ := "CASE"
-	for _, c := range staColumns(ctx) {
-		typ += " WHEN " + c.col + " IS NOT NULL THEN '" + c.typ + "'"
-	}
-	typ += " ELSE '' END"
-	w := staProperties(sel)
-	return staEach(ctx, "SELECT cid, fid, name, coalesce(uom,''), coalesce(description,''), "+typ+
-		" FROM mf_tproperty"+w.String()+" ORDER BY cid, fid, name", w.args,
-		func(rows Rows) error {
-			var cid, name, uom, desc, typ string
-			var fid int64
-			if err := rows.Scan(&cid, &fid, &name, &uom, &desc, &typ); err != nil {
-				return err
-			}
-			t := temporalTypeByName[typ]
-			if t == nil {
-				return nil
-			}
-			result := staEntity{{"type", staResults[t.Base]}, {"label", name},
-				{"definition", staLink("ObservedProperties", cid+":"+name)}}
-			members := []staAttr{{"name", name}}
-			if desc != "" {
-				members = append(members, staAttr{"description", desc})
-			}
-			if staResults[t.Base] == "Quantity" {
-				result = append(result, staAttr{"uom", staUnit(uom)})
-			}
-			members = append(members, staAttr{"resultType", result})
-			// A Count carries no unit, so one the store states is kept beside it
-			if staResults[t.Base] != "Quantity" && uom != "" {
-				members = append(members, staAttr{"properties", map[string]string{"unitOfMeasure": uom}})
-			}
-			return emit(staNew("Datastreams", staThingID(cid, fid)+":"+name, members...))
-		})
 }
 
 // staResult writes the text of a value as the JSON its resultType describes: a
@@ -692,48 +505,6 @@ func staResult(base, value string) any {
 	}
 	return value
 }
-
-// staReadObservations reads each instant of the stored temporal properties as an
-// Observation, in the order of their Datastreams and of time.
-func staReadObservations(ctx context.Context, sel staSel, emit staEmit) error {
-	if !tpropertyStored(ctx) {
-		return nil
-	}
-	w := staProperties(sel)
-	var parts []string
-	for _, c := range staColumns(ctx) {
-		conds := strings.Join(append([]string{c.col + " IS NOT NULL"}, w.conds...), " AND ")
-		parts = append(parts, "SELECT cid, fid, name, '"+temporalTypeByName[c.typ].Base+"' AS base, getTimestamp(i) AS t, "+
-			"CAST(getValue(i) AS text) AS v FROM (SELECT cid, fid, name, unnest(instants("+staObserved(c.col)+")) AS i "+
-			"FROM mf_tproperty WHERE "+conds+") "+c.col)
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	at := staWhere{args: w.args}
-	if sel.at != "" {
-		at.add("t=CAST($ AS timestamptz)", sel.at)
-	}
-	return staEach(ctx, "SELECT cid, fid, name, base, CAST(t AS text), v FROM ("+strings.Join(parts, " UNION ALL ")+") o"+
-		at.String()+" ORDER BY cid, fid, name, t", at.args,
-		func(rows Rows) error {
-			var cid, name, base, t, v string
-			var fid int64
-			if err := rows.Scan(&cid, &fid, &name, &base, &t, &v); err != nil {
-				return err
-			}
-			key, err := staInstantID(t)
-			if err != nil {
-				return err
-			}
-			return emit(staNew("Observations", staThingID(cid, fid)+":"+name+":"+key,
-				staAttr{"phenomenonTime", map[string]string{"start": rfc3339(t)}},
-				staAttr{"result", staResult(base, v)}))
-		})
-}
-
-// staReadNone reads the sets of the entity types the store holds none of.
-func staReadNone(context.Context, staSel, staEmit) error { return nil }
 
 // staSegment matches an entity set, or an entity of it by its key, a string in
 // single quotes with the quotes it holds doubled.
@@ -850,14 +621,14 @@ func staResolve(ctx context.Context, path []string) (t staTarget, err error) {
 		if related != nil {
 			t.sel = related(t.sel)
 		} else {
-			t.source, t.sel = staSet{key: staNoKey, read: staReadNone}, staSel{}
+			t.source, t.sel = staSet{key: staNoKey, parts: staNone}, staSel{}
 		}
 	}
 }
 
 // staOne reads the entity a selection identifies, nil when there is none.
 func staOne(ctx context.Context, set staSet, sel staSel) (one staEntity, err error) {
-	err = set.read(ctx, sel, func(e staEntity) error {
+	err = staReadPage(ctx, set, sel, staAll, func(e staEntity) error {
 		if one == nil {
 			one = e
 		}
@@ -866,20 +637,189 @@ func staOne(ctx context.Context, set staSet, sel staSel) (one staEntity, err err
 	return one, err
 }
 
-// staWriteSet writes the entities of a selection, each as a function projects it, as they are read, so memory is
-// bounded whatever their number. An error before the first is answered with its
-// status; one after it aborts the connection, since the status is sent and a
-// document closed there would read as a complete set.
-func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel, context string, as func(staEntity) staEntity) {
+// staPageOf is the page of a set the options ask for, and whether the service
+// limits it rather than the request: a $top over the largest page is discarded
+// (clause 9.9.3.6), and a set stating none is read a default page at a time, as
+// #streamItems reads the features of a collection.
+func staPageOf(set staSet, o staOptions) (page staPage, served bool, err error) {
+	page.limit, served = defaultLimit, true
+	if o.top != nil {
+		page.limit, served = *o.top, false
+		if page.limit > maxLimit {
+			page.limit, served = maxLimit, true
+		}
+	}
+	if o.ordered() {
+		if o.token != "" {
+			o.skip, err = staNumber("$skiptoken", o.token)
+		}
+		if err == nil && o.skip != nil {
+			page.skip = *o.skip
+		}
+		return page, served, err
+	}
+	if o.token != "" {
+		after, ok := set.key(o.token)
+		if !ok {
+			return page, served, fmt.Errorf("$skiptoken is not one a nextLink carries")
+		}
+		page.after = &after
+	} else if o.skip != nil {
+		page.skip = *o.skip
+	}
+	return page, served, nil
+}
+
+// staNextLink is the URL of the page of a set after an entity: the options the
+// request states, with the identifier of that entity in the place of $skip, which
+// has already counted. Under an order it is the position of the next entity.
+func staNextLink(path string, o staOptions, page staPage, size int, last string) string {
+	if o.ordered() {
+		last = itoa(page.skip + size)
+	}
+	var kept []string
+	for _, pair := range o.stated {
+		name, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
+		if name != "$skip" && name != "$skiptoken" {
+			kept = append(kept, name+"="+url.QueryEscape(value))
+		}
+	}
+	return path + "?" + strings.Join(append(kept, "$skiptoken="+url.QueryEscape(last)), "&")
+}
+
+// expanded is an entity as the options ask for it: projected, and with each
+// relation $expand names represented inline, whose nested options apply to it. A
+// set states its count and its next page beside it, as clause 9.9.3.8 has it, and
+// a relation to one entity is null when it leads to none.
+func (o staOptions) expanded(ctx context.Context, set string, e staEntity) (staEntity, error) {
+	out := o.project(e)
+	if o.expand == nil {
+		return out, nil
+	}
+	id, _ := e.attribute("id").(string)
+	sel, _ := staSets[set].key(id)
+	for _, x := range o.expand {
+		name, target, own := x.relation.name, staSets[x.relation.target], x.options
+		own.metadata = o.metadata
+		related := staRelate[set+"/"+name]
+		if related == nil {
+			related, target = staSame, staSet{key: staNoKey, parts: staNone}
+		}
+		if own.count {
+			total, err := own.counted(ctx, x.relation.target, target, related(sel))
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, staAttr{name + "@count", total})
+		}
+		read, next, err := staCollect(ctx, x.relation.target, target, related(sel), own, staLink(set, id)+"/"+name)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case x.relation.many:
+			out = append(out, staAttr{name, read})
+		case len(read) > 0:
+			out = append(out, staAttr{name, read[0]})
+		default:
+			out = append(out, staAttr{name, nil})
+		}
+		if x.relation.many && next != "" {
+			out = append(out, staAttr{name + "@nextLink", next})
+		}
+	}
+	return out, nil
+}
+
+// staCollect reads a page of a set into memory, each entity expanded once the
+// rows are read, so that no query runs while another holds a connection. It
+// answers the link of the next page, "" when there is none.
+func staCollect(ctx context.Context, name string, set staSet, sel staSel, o staOptions, path string) (read []staEntity, next string, err error) {
+	page, served, err := staPageOf(set, o)
+	if err != nil {
+		return nil, "", err
+	}
+	size := page.limit
+	if served {
+		page.limit++
+	}
+	read = []staEntity{}
+	if err = o.read(ctx, name, set, sel, page, func(e staEntity) error { read = append(read, e); return nil }); err != nil {
+		return nil, "", err
+	}
+	if served && len(read) > size {
+		read = read[:size]
+		last, _ := read[size-1].attribute("id").(string)
+		next = staNextLink(path, o, page, size, last)
+	}
+	for i, e := range read {
+		if read[i], err = o.expanded(ctx, name, e); err != nil {
+			return nil, "", err
+		}
+	}
+	return read, next, nil
+}
+
+// staWriteSet writes a page of the entities of a selection, each as a function
+// projects it, as they are read, so memory is bounded whatever their number. One
+// row more than a page the service limits is read, which tells whether a next
+// page exists. An error before the first is answered with its status; one after
+// it aborts the connection, since the status is sent and a document closed there
+// would read as a complete set.
+func staWriteSet(w http.ResponseWriter, r *http.Request, name string, set staSet, sel staSel, o staOptions, context string, as func(staEntity) staEntity) {
+	page, served, err := staPageOf(set, o)
+	if err != nil {
+		httpErr(w, 400, err.Error())
+		return
+	}
+	head := staEntity{}
+	fail := func(err error) { httpErr(w, errStatus(err, 500), err.Error()) }
+	if o.metadata != "none" {
+		head = append(head, staAttr{"@context", context})
+	}
+	if o.count {
+		total, err := o.counted(r.Context(), name, set, sel)
+		if err != nil {
+			fail(err)
+			return
+		}
+		head = append(head, staAttr{"@count", total})
+	}
+	// The entities of a page are read before those related to them
+	if o.expand != nil {
+		read, next, err := staCollect(r.Context(), name, set, sel, o, r.URL.EscapedPath())
+		if err != nil {
+			fail(err)
+			return
+		}
+		if head = append(head, staAttr{"value", read}); next != "" {
+			head = append(head, staAttr{"@nextLink", next})
+		}
+		writeJSON(w, 200, head)
+		return
+	}
+	size := page.limit
+	if served {
+		page.limit++
+	}
 	bw := bufio.NewWriterSize(w, 64*1024)
-	n := 0
+	n, last, next := 0, "", ""
 	begin := func() {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(200)
-		c, _ := json.Marshal(context)
-		bw.WriteString(`{"@context":` + string(c) + `,"value":[`)
+		b, _ := json.Marshal(head)
+		if len(head) > 0 {
+			bw.Write(b[:len(b)-1])
+			bw.WriteString(`,"value":[`)
+		} else {
+			bw.WriteString(`{"value":[`)
+		}
 	}
-	err := set.read(r.Context(), sel, func(e staEntity) error {
+	err = o.read(r.Context(), name, set, sel, page, func(e staEntity) error {
+		if served && n == size {
+			next = staNextLink(r.URL.EscapedPath(), o, page, size, last)
+			return nil
+		}
 		b, err := json.Marshal(as(e))
 		if err != nil {
 			return err
@@ -890,6 +830,7 @@ func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel,
 			bw.WriteByte(',')
 		}
 		n++
+		last, _ = e.attribute("id").(string)
 		_, err = bw.Write(b)
 		return err
 	})
@@ -904,7 +845,12 @@ func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel,
 	if n == 0 {
 		begin()
 	}
-	bw.WriteString("]}")
+	bw.WriteString("]")
+	if next != "" {
+		b, _ := json.Marshal(next)
+		bw.WriteString(`,"@nextLink":` + string(b))
+	}
+	bw.WriteString("}")
 	bw.Flush()
 }
 
@@ -917,8 +863,6 @@ func (e staEntity) attribute(name string) any {
 	}
 	return nil
 }
-
-func staWhole(e staEntity) staEntity { return e }
 
 // staContext is the context URL (clause 9.9.2.1): the metadata document, and in
 // it what a document holds.
@@ -935,15 +879,9 @@ func staReference(e staEntity) staEntity { return staEntity{{"@id", e.attribute(
 // staRead answers a resource path: the service document, an entity set, an entity, the entities a
 // relation leads to, 204 when it leads to at most one and there is none, their
 // references ($ref), or an attribute of an entity, 204 when it has no value, in
-// JSON or by its raw value ($value). A system query option is refused, since this
-// tier evaluates none: an answer that ignored a $filter would not be the one asked.
+// JSON or by its raw value ($value). A system query option this tier does not
+// evaluate is refused: an answer that ignored a $filter would not be the one asked.
 func staRead(w http.ResponseWriter, r *http.Request) {
-	for k := range r.URL.Query() {
-		if strings.HasPrefix(k, "$") {
-			httpErr(w, 501, "the query option "+k+" is not implemented")
-			return
-		}
-	}
 	nothing := func() { httpErr(w, 404, "no such resource: "+r.PathValue("path")) }
 	path := staSplit(r.PathValue("path"))
 	if len(path) == 0 {
@@ -958,7 +896,18 @@ func staRead(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
-	as, context := staWhole, staContext(t.set)
+	o, err := staQuery(t.set, r.URL.RawQuery)
+	if err == nil {
+		err = o.applies(t.many && len(t.rest) == 0 || len(t.rest) == 1 && t.rest[0] == "$ref" && t.many, len(t.rest) > 0)
+	}
+	if unserved := errStaUnserved(""); errors.As(err, &unserved) {
+		httpErr(w, 501, err.Error())
+		return
+	} else if err != nil {
+		httpErr(w, 400, err.Error())
+		return
+	}
+	as, context := o.project, staContext(t.set)
 	if !t.many {
 		context += "/$entity"
 	}
@@ -971,13 +920,23 @@ func staRead(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case t.many && len(t.rest) == 0:
-		staWriteSet(w, r, t.source, t.sel, context, as)
+		staWriteSet(w, r, t.set, t.source, t.sel, o, context, as)
 	case t.many:
 		nothing()
 	case len(t.rest) == 0 && t.one == nil:
 		w.WriteHeader(204)
 	case len(t.rest) == 0:
-		writeJSON(w, 200, staWithin(context, as(t.one)))
+		one := as(t.one)
+		if o.expand != nil {
+			if one, err = o.expanded(r.Context(), t.set, t.one); err != nil {
+				httpErr(w, errStatus(err, 500), err.Error())
+				return
+			}
+		}
+		if o.metadata != "none" {
+			one = staWithin(context, one)
+		}
+		writeJSON(w, 200, one)
 	default:
 		staReadAttribute(w, t, nothing)
 	}

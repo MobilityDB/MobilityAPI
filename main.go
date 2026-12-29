@@ -153,6 +153,15 @@ func main() {
 		}
 	}
 
+	if address := os.Getenv("MFAPI_MQTT_LISTEN"); address != "" {
+		broker, err := startStaMQTT(address)
+		if err != nil {
+			log.Fatal("SensorThings API over MQTT: ", err)
+		}
+		defer broker.stop()
+		log.Printf("SensorThings API over MQTT on %s", broker.listener.Address())
+	}
+
 	mux := newMux()
 
 	addr := ":" + strconv.Itoa(envInt("MFAPI_PORT", 8088))
@@ -324,7 +333,7 @@ func health(w http.ResponseWriter, r *http.Request) { writeRaw(w, 200, `{"status
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, r := range routeTable() {
-		mux.HandleFunc(r.method+" "+r.path, r.handler)
+		mux.HandleFunc(r.method+" "+r.path, staNotifying(r.method+" "+r.path, r.handler))
 	}
 	return mux
 }

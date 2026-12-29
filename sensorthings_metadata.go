@@ -132,7 +132,8 @@ var staRequirements = []string{
 // staServiceDocument answers the service root (clause 9.9.2.2): the entity sets,
 // what the service implements, the address it is reached at over HTTP (clause
 // 10.2), and the links that make it a landing page of OGC API - Common (clause
-// 12.2). It names the functions $filter and $orderby evaluate.
+// 12.2). It names the functions $filter and $orderby evaluate, and the broker of the
+// MQTT binding while it runs (clause 11.2).
 func staServiceDocument(w http.ResponseWriter, r *http.Request) {
 	scheme := "http"
 	if r.TLS != nil {
@@ -142,17 +143,22 @@ func staServiceDocument(w http.ResponseWriter, r *http.Request) {
 	for _, e := range staModel {
 		sets = append(sets, map[string]string{"name": e.set, "url": staRoot + e.set})
 	}
+	settings := map[string]any{
+		"conformance": staRequirements,
+		"functions":   staFunctionNames(),
+		"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http": map[string]any{
+			"endpoints": []string{scheme + "://" + r.Host + strings.TrimSuffix(staRoot, "/")}},
+	}
+	if broker := staBroker.Load(); broker != nil {
+		settings["conformance"] = append(append([]string(nil), staRequirements...), staMQTTRequirements...)
+		settings[staBinding] = map[string]any{"endpoints": broker.endpoints(r.Host)}
+	}
 	writeJSON(w, 200, map[string]any{
-		"@context": staRoot + "$metadata",
-		"value":    sets,
-		"serverSettings": map[string]any{
-			"conformance": staRequirements,
-			"functions":   staFunctionNames(),
-			"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http": map[string]any{
-				"endpoints": []string{scheme + "://" + r.Host + strings.TrimSuffix(staRoot, "/")}},
-		},
-		"title":       "MobilityAPI-go",
-		"description": "OGC SensorThings API over MobilityDB",
+		"@context":       staRoot + "$metadata",
+		"value":          sets,
+		"serverSettings": settings,
+		"title":          "MobilityAPI-go",
+		"description":    "OGC SensorThings API over MobilityDB",
 		"links": []map[string]string{
 			{"rel": relConformance, "href": "/conformance", "type": "application/json"},
 			{"rel": "service-desc", "href": "/api", "type": "application/vnd.oai.openapi+json;version=3.0"},

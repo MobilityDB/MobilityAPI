@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/url"
 	"testing"
 )
@@ -45,8 +44,7 @@ func TestSensorThingsOptions(t *testing.T) {
 }
 
 // An option that is malformed, or names what the data model does not state, is
-// an error, and $filter one of its own kind, as #TestLiveSensorThingsRefusals
-// holds the service to its answers.
+// an error.
 func TestSensorThingsOptionsRefused(t *testing.T) {
 	for _, raw := range []string{
 		"$top=-1", "$top=", "$skip=1.5", "$count=yes", "$count=", "$top=1&$top=2", "$nothing=1",
@@ -54,16 +52,11 @@ func TestSensorThingsOptionsRefused(t *testing.T) {
 		"$select=distinct:name&$orderby=id", "$orderby=name down", "$orderby=", "$orderby=Datastreams/name",
 		"$expand=name", "$expand=Datastreams,Datastreams", "$expand=Datastreams($top=1", "$expand=Datastreams($top=1)x",
 		"$expand=Datastreams($format=json)", "$expand=Datastreams($expand=Datastreams)", "$expand=Datastreams)",
-		"$format=text/csv", "$format=json;metadata=some",
+		"$format=text/csv", "$format=json;metadata=some", "$filter=", "$filter=id eq 1&$filter=id eq 2",
+		"$expand=Datastreams($filter=nothing eq 1)", "$orderby=length(name", "$orderby=asc", "$select=distinct:name&$orderby=length(name)",
 	} {
 		if o, err := staQuery("Things", raw); err == nil {
 			t.Errorf("%s is read as %+v", raw, o)
-		}
-	}
-	unserved := errStaUnserved("")
-	for _, raw := range []string{"$filter=id eq 1", "$expand=Datastreams($filter=id eq 1)"} {
-		if _, err := staQuery("Things", raw); !errors.As(err, &unserved) {
-			t.Errorf("%s answers %v", raw, err)
 		}
 	}
 }

@@ -97,12 +97,13 @@ func staMetadataDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 // staRequirements are the requirements classes and the requirements of the
-// standard the service implements, as its service document lists them. The class
-// of the reads is not among them, since it asks for the query options, nor is
-// that of the HTTP binding, which rests on it: their requirements met are.
+// standard the service implements, as its service document lists them. The classes
+// of the reads and of the HTTP binding are not among them until their abstract
+// tests (A.6 and A.8) are in the suite; the requirements they hold are.
 var staRequirements = []string{
 	"http://www.opengis.net/spec/sensorthings/2.0/req-class/datamodel/core",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/paths",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/precedence",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/select",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/select_distinct",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/format",
@@ -110,6 +111,8 @@ var staRequirements = []string{
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/top",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/skip",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/pagination",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/orderby",
+	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/filter",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/count",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http/advertisement",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http/request_response",
@@ -118,7 +121,7 @@ var staRequirements = []string{
 // staServiceDocument answers the service root (clause 9.9.2.2): the entity sets,
 // what the service implements, the address it is reached at over HTTP (clause
 // 10.2), and the links that make it a landing page of OGC API - Common (clause
-// 12.2). It names no filter function, since the service evaluates no $filter.
+// 12.2). It names the functions $filter and $orderby evaluate.
 func staServiceDocument(w http.ResponseWriter, r *http.Request) {
 	scheme := "http"
 	if r.TLS != nil {
@@ -133,7 +136,7 @@ func staServiceDocument(w http.ResponseWriter, r *http.Request) {
 		"value":    sets,
 		"serverSettings": map[string]any{
 			"conformance": staRequirements,
-			"functions":   []string{},
+			"functions":   staFunctionNames(),
 			"http://www.opengis.net/spec/sensorthings/2.0/req/binding/http": map[string]any{
 				"endpoints": []string{scheme + "://" + r.Host + strings.TrimSuffix(staRoot, "/")}},
 		},

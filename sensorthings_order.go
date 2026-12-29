@@ -1,5 +1,5 @@
-// The order of the entity sets of the SensorThings service: $orderby and
-// $select=distinct: over the attributes of an entity and of those it leads to.
+// The choice and the order of the entity sets of the SensorThings service: $filter,
+// $orderby and $select=distinct: over the attributes of an entity and of those it leads to.
 package main
 
 import (
@@ -89,6 +89,28 @@ func (q *staSQL) rows(p staPart) string {
 	})
 }
 
+var staStated = regexp.MustCompile(`'(?:[^']|'')*'|\$[0-9]+`)
+
+// used is a statement with the arguments it states alone, numbered anew as #rows
+// numbers those of a part: an expression may be known without all its operands.
+func (q *staSQL) used(sql string) (string, []any) {
+	var args []any
+	at := map[string]string{}
+	sql = staStated.ReplaceAllStringFunc(sql, func(m string) string {
+		if m[0] == '$' && at[m] == "" {
+			n := 0
+			fmt.Sscanf(m, "$%d", &n)
+			args = append(args, q.args[n-1])
+			at[m] = "$" + itoa(len(args))
+		}
+		if m[0] == '$' {
+			return at[m]
+		}
+		return m
+	})
+	return sql, args
+}
+
 // values are the expressions a part orders a path of its own by, null for an
 // attribute its entities do not state.
 func (q *staSQL) values(p staPart, set string, path []string) (out []string) {
@@ -175,14 +197,7 @@ func (q *staSQL) relation(ctx context.Context, name string, set staSet, sel staS
 			return "", nil, err
 		}
 		j := "j" + itoa(i)
-		on := j + ".kcid=k.kcid"
-		if r.target == "Things" || r.target == "Datastreams" {
-			on += " AND " + j + ".kfid=k.kfid"
-		}
-		if r.target == "Datastreams" {
-			on += " AND " + j + ".kname=k.kname"
-		}
-		joins += " LEFT JOIN (" + other + ") " + j + " ON " + on
+		joins += " LEFT JOIN (" + other + ") " + j + " ON " + staJoin(name, "k", r.target, j)
 		for n := range staKinds(name, path) {
 			cols += ", " + j + ".v0_" + itoa(n) + " AS v" + itoa(i) + "_" + itoa(n)
 		}
@@ -193,58 +208,73 @@ func (q *staSQL) relation(ctx context.Context, name string, set staSet, sel staS
 	return sql, parts, nil
 }
 
-// ordered reports whether the options order the entities otherwise than by their
-// keys, so that a page is found by its position rather than by the last entity.
-func (o staOptions) ordered() bool { return o.order != nil || o.distinct }
+// ordered reports whether the options choose or order the entities otherwise than
+// by their keys, so that a page is found by its position rather than by the last
+// entity.
+func (o staOptions) ordered() bool { return o.order != nil || o.distinct || o.filter != nil }
 
-// sorted is the relation of a selection under $orderby and distinct, its order,
-// and its parts. One entity stands for all those of the same distinct values.
+// sorted is the relation of a selection under $filter, $orderby and distinct, its
+// order, and its parts. One entity stands for all those of the same distinct
+// values, which are those of the entities the filter keeps.
 func (o staOptions) sorted(ctx context.Context, q *staSQL, name string, set staSet, sel staSel) (sql, order string, parts []staPart, err error) {
-	var paths [][]string
+	own := &staScope{set: name, alias: "f", sel: sel}
+	c := &staCompiler{ctx: ctx, q: q, own: own, vars: map[string]*staScope{}}
+	cols, cond := "f.*", ""
 	var by, chosen []string
-	add := func(path []string, end string) (cols []string) {
-		for j := range staKinds(name, path) {
-			cols = append(cols, "v"+itoa(len(paths))+"_"+itoa(j)+end)
-		}
-		paths = append(paths, path)
-		return cols
-	}
-	for _, x := range o.order {
+	for i, x := range o.order {
 		end := " ASC NULLS FIRST"
 		if x.desc {
 			end = " DESC NULLS LAST"
 		}
-		by = append(by, add(x.path, end)...)
+		each, err := c.ordered(x.expr)
+		if err != nil {
+			return "", "", nil, err
+		}
+		for j, v := range each {
+			at := "o" + itoa(i) + "_" + itoa(j)
+			cols += ", " + v + " AS " + at
+			by = append(by, at+end)
+		}
 	}
 	if o.distinct {
 		for _, path := range o.paths {
-			chosen = append(chosen, add(path, "")...)
+			chosen = append(chosen, own.columns(path)...)
 		}
 	}
-	sql, parts, err = q.relation(ctx, name, set, sel, paths)
+	if o.filter != nil {
+		if cond, err = c.as(*o.filter, "bool"); err != nil {
+			return "", "", nil, err
+		}
+		cond = " WHERE " + cond
+	}
+	sql, parts, err = q.relation(ctx, name, set, sel, own.paths)
 	const keys = "part, kcid, kfid, kname, kt"
 	if o.distinct {
 		on := strings.Join(chosen, ", ")
-		sql = "SELECT DISTINCT ON (" + on + ") * FROM (" + sql + ") d ORDER BY " + on + ", " + keys
+		cols = "DISTINCT ON (" + on + ") " + cols
+		cond += " ORDER BY " + on + ", " + keys
 	}
-	return sql, strings.Join(append(by, keys), ", "), parts, err
+	return "SELECT " + cols + " FROM (" + sql + ") f" + cond, strings.Join(append(by, keys), ", "), parts, err
 }
 
-// count is the number of entities of a selection, or of their distinct values.
+// counted is the number of entities of a selection the filter keeps, or of their
+// distinct values.
 func (o staOptions) counted(ctx context.Context, name string, set staSet, sel staSel) (n int, err error) {
-	if !o.distinct {
+	if !o.distinct && o.filter == nil {
 		return staCount(ctx, set, sel)
 	}
+	o.order = nil
 	q := &staSQL{}
 	sql, _, _, err := o.sorted(ctx, q, name, set, sel)
 	if err == nil {
-		err = staEach(ctx, "SELECT count(*) FROM ("+sql+") o", q.args, func(rows Rows) error { return rows.Scan(&n) })
+		sql, args := q.used(sql)
+		err = staFault(staEach(ctx, "SELECT count(*) FROM ("+sql+") o", args, func(rows Rows) error { return rows.Scan(&n) }))
 	}
 	return n, err
 }
 
 // read reads a page of a selection in the order the options ask for. Under
-// $orderby or distinct the database answers which entities the page holds, and
+// $filter, $orderby or distinct the database answers which entities the page holds, and
 // each part then reads its own.
 func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSel, page staPage, emit staEmit) error {
 	if !o.ordered() {
@@ -257,7 +287,8 @@ func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSe
 	}
 	var ids []string
 	chosen := make([][]staSel, len(parts))
-	err = staEach(ctx, "SELECT part, eid FROM ("+sql+") o ORDER BY "+order+" LIMIT "+itoa(page.limit)+" OFFSET "+itoa(page.skip), q.args,
+	sql, args := q.used(sql)
+	err = staEach(ctx, "SELECT part, eid FROM ("+sql+") o ORDER BY "+order+" LIMIT "+itoa(page.limit)+" OFFSET "+itoa(page.skip), args,
 		func(rows Rows) error {
 			var part int
 			var id string
@@ -272,7 +303,7 @@ func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSe
 			return nil
 		})
 	if err != nil {
-		return err
+		return staFault(err)
 	}
 	held := map[string]staEntity{}
 	for i, p := range parts {

@@ -3,7 +3,7 @@ module github.com/estebanzimanyi/MobilityAPI-go
 go 1.25.0
 
 require (
-	github.com/MobilityDB/GoMEOS v0.2.1-0.20261229185017-f155fed79d9a
+	github.com/MobilityDB/GoMEOS v0.2.1-0.20261229204752-aea2e54b33d8
 	github.com/andybalholm/brotli v1.2.0
 	github.com/apache/spark-connect-go/v35 v35.0.0-20250317154112-ffd832059443
 	github.com/duckdb/duckdb-go/v2 v2.10506.0

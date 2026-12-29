@@ -1,8 +1,8 @@
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
-import org.apache.flink.streaming.api.functions.source.SourceFunction;
-import org.apache.flink.streaming.api.functions.sink.SinkFunction;
+import org.apache.flink.streaming.api.functions.source.legacy.SourceFunction;
+import org.apache.flink.streaming.api.functions.sink.legacy.SinkFunction;
 import org.mobilitydb.flink.meos.wirings.MeosStatelessMap;
 import functions.GeneratedFunctions;
 import jnr.ffi.Pointer;

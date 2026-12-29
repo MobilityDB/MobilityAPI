@@ -38,6 +38,9 @@ type Instant struct {
 	T string  `json:"datetime"`
 	V float64 `json:"value"`
 	S string  `json:"-"`
+	// Restart states that a replay starts again from this record, whose time is
+	// before that of the record that precedes it.
+	Restart bool `json:"-"`
 }
 
 // QuerySpec is an engine-neutral continuous-query definition. A property query
@@ -567,27 +570,36 @@ func replaySource(ctx context.Context, cid string, fid int, name, col string, in
 	if err != nil {
 		return nil, err
 	}
+	return replayInstants(ctx, insts, interval), nil
+}
+
+// replayInstants replays the instants as a paced, looping stream, one every
+// interval, until ctx ends. The first instant of each pass after the first has
+// Restart set.
+func replayInstants(ctx context.Context, insts []Instant, interval time.Duration) <-chan Instant {
 	out := make(chan Instant)
 	go func() {
 		defer close(out)
 		t := time.NewTicker(interval)
 		defer t.Stop()
-		i := 0
-		for {
+		in := insts[0]
+		for i := 0; ; {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
 				select {
-				case out <- insts[i]:
+				case out <- in:
 				case <-ctx.Done():
 					return
 				}
 				i = (i + 1) % len(insts) // loop for an unbounded feel
+				in = insts[i]
+				in.Restart = i == 0
 			}
 		}
 	}()
-	return out, nil
+	return out
 }
 
 // postQuery registers a continuous transform on a tfloat temporal property.

@@ -1,0 +1,32 @@
+{
+  "value": [
+    {
+      "@id": "/v2.0/HistoricalLocations('conformance:1:20260101T080000Z')",
+      "id": "conformance:1:20260101T080000Z",
+      "time": "2026-01-01T08:00:00+00:00",
+      "Locations@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T080000Z')/Locations",
+      "Thing@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T080000Z')/Thing"
+    },
+    {
+      "@id": "/v2.0/HistoricalLocations('conformance:1:20260101T081000Z')",
+      "id": "conformance:1:20260101T081000Z",
+      "time": "2026-01-01T08:10:00+00:00",
+      "Locations@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T081000Z')/Locations",
+      "Thing@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T081000Z')/Thing"
+    },
+    {
+      "@id": "/v2.0/HistoricalLocations('conformance:1:20260101T082500Z')",
+      "id": "conformance:1:20260101T082500Z",
+      "time": "2026-01-01T08:25:00+00:00",
+      "Locations@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T082500Z')/Locations",
+      "Thing@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T082500Z')/Thing"
+    },
+    {
+      "@id": "/v2.0/HistoricalLocations('conformance:1:20260101T084500Z')",
+      "id": "conformance:1:20260101T084500Z",
+      "time": "2026-01-01T08:45:00+00:00",
+      "Locations@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T084500Z')/Locations",
+      "Thing@navigationLink": "/v2.0/HistoricalLocations('conformance:1:20260101T084500Z')/Thing"
+    }
+  ]
+}

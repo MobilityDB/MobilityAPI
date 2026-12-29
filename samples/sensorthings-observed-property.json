@@ -1,0 +1,11 @@
+{
+  "value": [
+    {
+      "@id": "/v2.0/ObservedProperties('conformance:anchored')",
+      "id": "conformance:anchored",
+      "name": "anchored",
+      "definition": "/v2.0/ObservedProperties('conformance:anchored')",
+      "Datastreams@navigationLink": "/v2.0/ObservedProperties('conformance:anchored')/Datastreams"
+    }
+  ]
+}

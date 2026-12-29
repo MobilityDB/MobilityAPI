@@ -918,6 +918,28 @@
         "summary": "Liveness: answers {\"status\":\"ok\"} while the service is up",
         "x-mobilityapi-extension": true
       }
+    },
+    "/v2.0/{entities}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), or one entity of it by its key, as Things('ships:1')",
+        "x-conformance-class": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+      }
+    },
+    "/v2.0/{entities}/{relation}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "OGC SensorThings API: the entities a navigation attribute of an entity leads to, as Things('ships:1')/HistoricalLocations",
+        "x-conformance-class": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+      }
     }
   }
 }

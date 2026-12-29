@@ -674,5 +674,37 @@
     "path": "/health",
     "extension": true,
     "functions": []
+  },
+  {
+    "method": "GET",
+    "path": "/v2.0/{entities}",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "functions": [
+      "atTime",
+      "endInstant",
+      "getTimestamp",
+      "getValue",
+      "instants",
+      "setSRID",
+      "startValue",
+      "timestamps",
+      "transform"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v2.0/{entities}/{relation}",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "functions": [
+      "atTime",
+      "endInstant",
+      "getTimestamp",
+      "getValue",
+      "instants",
+      "setSRID",
+      "startValue",
+      "timestamps",
+      "transform"
+    ]
   }
 ]

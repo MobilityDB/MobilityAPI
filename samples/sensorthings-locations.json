@@ -1,0 +1,19 @@
+{
+  "value": [
+    {
+      "@id": "/v2.0/Locations('conformance:1:20260101T084500Z')",
+      "id": "conformance:1:20260101T084500Z",
+      "name": "Alpha at 2026-01-01T08:45:00+00:00",
+      "encodingType": "application/geo+json",
+      "location": {
+        "type": "Point",
+        "coordinates": [
+          10.271202546,
+          56.13650362
+        ]
+      },
+      "Things@navigationLink": "/v2.0/Locations('conformance:1:20260101T084500Z')/Things",
+      "HistoricalLocations@navigationLink": "/v2.0/Locations('conformance:1:20260101T084500Z')/HistoricalLocations"
+    }
+  ]
+}

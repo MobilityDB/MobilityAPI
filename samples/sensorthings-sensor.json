@@ -1,0 +1,8 @@
+{
+  "@id": "/v2.0/Sensors('conformance')",
+  "id": "conformance",
+  "name": "conformance",
+  "description": "A fixed two-feature corpus for the OGC API - Moving Features Part 1 abstract tests",
+  "Datastreams@navigationLink": "/v2.0/Sensors('conformance')/Datastreams"
+}
+

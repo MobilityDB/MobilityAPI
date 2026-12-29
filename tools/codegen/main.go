@@ -123,9 +123,9 @@ type serialization struct {
 // trip_functions_test.go holds this list to the functions the tier's SQL calls.
 var featureFunctions = []string{
 	"appendInstant", "asBinary", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength",
-	"deleteTime", "eDwithin", "eIntersects", "eOverlaps", "extent", "getTime", "interp", "merge", "numInstants",
-	"numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID",
-	"speed", "stboxX", "tgeogpoint", "timeSpan", "trajectory", "transform", "tsample",
+	"deleteTime", "eDwithin", "eIntersects", "eOverlaps", "endInstant", "extent", "getTime", "getTimestamp",
+	"getValue", "instants", "interp", "merge", "numInstants", "numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID",
+	"speed", "startValue", "stboxX", "tgeogpoint", "timeSpan", "timestamps", "trajectory", "transform", "tsample",
 }
 
 // altNames answers, per SQL name and the SQL type of a signature's first

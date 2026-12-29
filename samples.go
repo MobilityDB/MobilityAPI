@@ -135,6 +135,19 @@ func emitSamples(dir string) error {
 		{file: "temporal-properties", path: feature + "/tproperties", what: "a TemporalProperties document"},
 		{file: "temporal-property", path: feature + "/tproperties/" + pname, what: "a TemporalProperty document"},
 	}
+	// The entities SensorThings API reads the same feature and property as, each
+	// reached from the Thing or the Datastream by its relation
+	thing := staLink("Things", cid+":"+fid)
+	datastream := staLink("Datastreams", cid+":"+fid+":"+pname)
+	samples = append(samples,
+		sample{file: "sensorthings-thing", path: thing, what: "a Thing entity"},
+		sample{file: "sensorthings-locations", path: thing + "/Locations", what: "the Locations of a Thing"},
+		sample{file: "sensorthings-historical-locations", path: thing + "/HistoricalLocations", what: "the HistoricalLocations of a Thing"},
+		sample{file: "sensorthings-datastream", path: datastream, what: "a Datastream entity"},
+		sample{file: "sensorthings-sensor", path: datastream + "/Sensor", what: "the Sensor of a Datastream"},
+		sample{file: "sensorthings-observed-property", path: datastream + "/ObservedProperty", what: "the ObservedProperty of a Datastream"},
+		sample{file: "sensorthings-observations", path: datastream + "/Observations", what: "the Observations of a Datastream"},
+	)
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

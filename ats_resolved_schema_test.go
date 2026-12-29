@@ -434,7 +434,9 @@ func TestATSResolvedSchemaCases(t *testing.T) {
 
 // sampleSchemas pairs each document the tier writes, as committed under samples/,
 // with the schema the bundle attaches to that response. The API definition is an
-// OpenAPI document, which no schema of the standard describes.
+// OpenAPI document, which no schema of the standard describes, and the entities of
+// SensorThings API are held to the tables of its data model, which it states no
+// JSON schema for (#TestSensorThingsSamples).
 var sampleSchemas = map[string]string{
 	"landing-page.json":                   "landingPage",
 	"conformance-declaration.json":        "confClasses",
@@ -467,7 +469,7 @@ func corpus(t *testing.T) (samples, examples []corpusDoc) {
 	seen := map[string]bool{}
 	for _, f := range files {
 		b := filepath.Base(f)
-		if b == "api-definition.json" {
+		if b == "api-definition.json" || strings.HasPrefix(b, staSamplePrefix) {
 			continue
 		}
 		name, ok := sampleSchemas[b]

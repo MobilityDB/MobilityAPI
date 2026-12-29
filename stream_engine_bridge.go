@@ -13,9 +13,11 @@
 // for Flink (MFAPI_STREAM_ENGINE=flink), MFAPI_KAFKA_CMD/MFAPI_KAFKA_LIBPATH for
 // Kafka Streams (MFAPI_STREAM_ENGINE=kafka).
 //
-// One float per line goes to the job's stdin; one transformed float per line
-// comes back on stdout, in order (the job runs at parallelism 1), so each output
-// is paired with its source instant's timestamp through a FIFO.
+// Each line of the job's stdin holds a float and its event time (#eventClock), in
+// microseconds since 1970; each line of its stdout holds the transformed float and
+// the watermark of the job, an event time as well, once the watermark reaches the
+// record. The lines come back in order (the job runs at parallelism 1), so each
+// output is paired with its source instant's timestamp through a FIFO.
 package main
 
 import (
@@ -86,12 +88,18 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 	}
 
 	h := &bridgeHandle{results: make(chan Event, 64), status: "running"}
-	ts := make(chan string, 1024) // source timestamps, paired with outputs by order
+	// source timestamps and the shift of their pass, paired with outputs by order
+	type sent struct {
+		t     string
+		shift int64
+	}
+	ts := make(chan sent, 1024)
 
-	// feeder: source instant values → the job's stdin (one float per line).
+	// feeder: source instants → the job's stdin, one line each (#bridgeLine).
 	go func() {
 		defer stdin.Close()
 		w := bufio.NewWriter(stdin)
+		var clock eventClock
 		for {
 			select {
 			case <-ctx.Done():
@@ -100,12 +108,13 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 				if !ok {
 					return
 				}
+				event := clock.read(in)
 				select {
-				case ts <- in.T:
+				case ts <- sent{in.T, clock.shift}:
 				case <-ctx.Done():
 					return
 				}
-				if _, err := w.WriteString(strconv.FormatFloat(in.V, 'g', -1, 64) + "\n"); err != nil {
+				if _, err := w.WriteString(bridgeLine(in.V, event)); err != nil {
 					return
 				}
 				if err := w.Flush(); err != nil {
@@ -115,24 +124,25 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 		}
 	}()
 
-	// reader: the job's stdout (transformed floats) → result instants, each
-	// carrying its source instant's timestamp.
+	// reader: the job's stdout (#parseBridgeLine) → result instants, each carrying
+	// its source instant's timestamp and the job's watermark.
 	go func() {
 		defer close(h.results)
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {
-			v, err := strconv.ParseFloat(strings.TrimSpace(sc.Text()), 64)
-			if err != nil {
+			v, event, ok := parseBridgeLine(sc.Text())
+			if !ok {
 				continue
 			}
-			var t string
+			var from sent
 			select {
-			case t = <-ts:
+			case from = <-ts:
 			case <-ctx.Done():
 				h.setStatus("stopped")
 				return
 			}
-			ev := Event{"datetime": t, "value": v, "property": spec.Pname, "operation": spec.Op}
+			ev := Event{"datetime": from.t, "value": v, "property": spec.Pname, "operation": spec.Op}
+			stampWatermark(ev, event, from.shift)
 			select {
 			case h.results <- ev:
 			case <-ctx.Done():

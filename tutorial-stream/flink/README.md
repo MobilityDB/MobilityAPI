@@ -1,10 +1,11 @@
 # Flink streaming engine — bridge job
 
 `MfStreamBridgeJob.java` is the Flink-engine adapter the MobilityAPI `flinkEngine`
-spawns. It is a continuous Flink DataStream that reads one float per line from
-stdin, applies a lifted MEOS operation through MobilityFlink's `MeosStatelessMap`
-wiring (which initialises MEOS per task thread), and writes the transformed float
-per line to stdout. Arguments: `<op> [arg]`.
+spawns. It is a continuous Flink DataStream that reads one float and its event time
+per line from stdin, applies a lifted MEOS operation through MobilityFlink's
+`MeosStatelessMap` wiring (which initialises MEOS per task thread), and writes the
+transformed float and the watermark of the stream per line to stdout. Arguments:
+`<op> [arg]`.
 
 The MobilityAPI tier holds no MEOS: the `flinkEngine` (pure Go) pipes the source
 instants through this job, where MEOS runs as a JMEOS UDF — the streaming
@@ -47,8 +48,25 @@ result over the same Server-Sent Events stream as the in-process engine. The
 
 ## Engine contract
 
-The `flinkEngine` and the job communicate by a line protocol: one input float per
-line in, one transformed float per line out, in order (the job runs at
-parallelism 1). The tier pairs each output with its source instant's timestamp.
+The `flinkEngine` and the job communicate by a line protocol, in order (the job runs
+at parallelism 1):
+
+| line | content |
+|---|---|
+| in | `<value> <event time>` |
+| out | `<transformed value> <watermark>` |
+
+An event time counts microseconds since 1970. The job gives the stream a watermark
+after each record, the greatest event time read, and writes a value once the
+watermark reaches it; a record that arrives late is written at once and moves no
+watermark. The tier pairs each output with its source instant's timestamp. As a
+watermark never moves back, the tier adds to the times of a replay that starts
+again what places them after those of the passes before, and takes it off the
+watermark the job answers (`stream_watermark.go`).
+
+`go test -tags bridgejob -run TestBridgeJobWatermark .`, with `MFAPI_FLINK_CMD` and
+`MFAPI_KAFKA_CMD` set, checks that both jobs answer the values and the watermarks
+of the in-process engine.
+
 Any engine that honours this contract (a Kafka Streams or Spark Structured
 Streaming job) plugs in through `MFAPI_FLINK_CMD` without a tier change.

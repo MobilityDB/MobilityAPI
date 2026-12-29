@@ -316,12 +316,25 @@ func (h *meosHandle) runGeometry(ctx context.Context, spec QuerySpec, ready chan
 				"aggregation": spec.Agg,
 				"value":       val,
 				"count":       count,
+				"watermark":   pgTimeRFC3339(windowWatermark(q.times, w)),
 			}
 			if !h.emit(ctx, ev) {
 				return
 			}
 		}
 	}
+}
+
+// windowWatermark is the watermark of the result of a window: the first time of
+// the value that closes the window, or its last time, as the records of a
+// property query have it.
+func windowWatermark(times []int64, w geoWindow) int64 {
+	for _, t := range times {
+		if t >= w.hi {
+			return t
+		}
+	}
+	return times[len(times)-1]
 }
 
 // pgTimeRFC3339 writes a TimestampTz as an RFC 3339 UTC time.

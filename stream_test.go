@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -178,4 +181,63 @@ func TestSubscribeAfterStop(t *testing.T) {
 	if _, ok := <-sub; ok {
 		t.Error("subscriber after stop should receive a closed channel")
 	}
+}
+
+// A watermark is the greatest time read in the pass: a late record and one whose
+// time cannot be read leave it, and a replay that starts again starts it again.
+var watermarkCases = []struct {
+	in   Instant
+	want any
+}{
+	{Instant{T: "no time", V: 1}, nil},
+	{Instant{T: "1969-12-31T23:59:58.5Z", V: 2}, "1969-12-31T23:59:58.5+00:00"},
+	{Instant{T: "2026-01-01 10:00:00+02", V: 3}, "2026-01-01T08:00:00+00:00"},
+	{Instant{T: "2026-01-01T07:00:00Z", V: 4}, "2026-01-01T08:00:00+00:00"},
+	{Instant{T: "no time", V: 5}, "2026-01-01T08:00:00+00:00"},
+	{Instant{T: "1969-12-31T23:59:58.5Z", V: 6, Restart: true}, "1969-12-31T23:59:58.5+00:00"},
+	{Instant{T: "2026-01-01T08:00:00.000001Z", V: 7}, "2026-01-01T08:00:00.000001+00:00"},
+	{Instant{T: "2025-01-01T00:00:00Z", V: 8, Restart: true}, "2025-01-01T00:00:00+00:00"},
+}
+
+// checkWatermarks runs a query over the records of watermarkCases on the engine
+// and checks the value and the watermark of each event.
+func checkWatermarks(t *testing.T, e StreamEngine) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	src := make(chan Instant, len(watermarkCases))
+	for _, c := range watermarkCases {
+		src <- c.in
+	}
+	h, err := e.Submit(ctx, QuerySpec{Pname: "speed", Op: "mul", Arg: 2}, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range watermarkCases {
+		select {
+		case ev := <-h.Results():
+			if ev["datetime"] != c.in.T || ev["value"] != 2*c.in.V || ev["watermark"] != c.want {
+				t.Errorf("event %d = %v, want %v at %q with watermark %v", i, ev, 2*c.in.V, c.in.T, c.want)
+			}
+		case <-time.After(60 * time.Second):
+			t.Fatalf("only %d of %d events", i, len(watermarkCases))
+		}
+	}
+}
+
+// The tier gives a bridge job event times that never move back over a new pass,
+// and writes the watermark the job answers as a time of the pass. The job here
+// keeps the line protocol without a stream runtime.
+func TestBridgeWatermark(t *testing.T) {
+	awk, err := exec.LookPath("awk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ARGC keeps awk from reading the operation and its argument as file names
+	program := `BEGIN { ARGC = 1 } NR == 1 || $2 + 0 > w + 0 { w = $2 } { print $1 * 2, w; fflush() }`
+	job := filepath.Join(t.TempDir(), "job.awk")
+	if err := os.WriteFile(job, []byte(program), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkWatermarks(t, &bridgeEngine{name: "awk", argv: []string{awk, "-f", job, "--"}})
 }

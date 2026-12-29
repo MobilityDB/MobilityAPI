@@ -6,6 +6,9 @@ import org.apache.kafka.streams.TestOutputTopic;
 import org.apache.kafka.streams.TopologyTestDriver;
 import org.apache.kafka.streams.kstream.Consumed;
 import org.apache.kafka.streams.kstream.Produced;
+import org.apache.kafka.streams.processor.api.FixedKeyProcessor;
+import org.apache.kafka.streams.processor.api.FixedKeyProcessorContext;
+import org.apache.kafka.streams.processor.api.FixedKeyRecord;
 import functions.GeneratedFunctions;
 import jnr.ffi.Pointer;
 
@@ -14,9 +17,10 @@ import java.io.InputStreamReader;
 import java.util.Properties;
 
 // The Kafka-engine adapter the MobilityAPI kafkaEngine spawns: a Kafka Streams
-// topology that reads one float per line from stdin, applies a lifted MEOS
-// operation through JMEOS GeneratedFunctions, and writes the transformed float
-// per line to stdout. The control plane pairs each output with its source
+// topology that reads one record per line from stdin, a float and its event time
+// in microseconds since 1970, applies a lifted MEOS operation through JMEOS
+// GeneratedFunctions, and writes per line to stdout the transformed float and the
+// stream time, the greatest event time read. The control plane pairs each output with its source
 // instant's timestamp by order, exactly as it does for the Flink bridge job, so
 // the same tutorial drives either engine. The topology runs broker-free through
 // TopologyTestDriver (in-process, parallelism 1, ordered) — the same execution
@@ -25,6 +29,10 @@ public class MfStreamKafkaBridgeJob {
 
     static final String IN = "mf-stream-in";
     static final String OUT = "mf-stream-out";
+
+    // The microseconds from 0001-01-01, the first time a record can have, to 1970:
+    // Kafka Streams refuses a negative timestamp, so the records count from there.
+    static final long ORIGIN = 62135596800000000L;
 
     public static void main(String[] args) throws Exception {
         final String op = args[0];
@@ -36,6 +44,7 @@ public class MfStreamKafkaBridgeJob {
         StreamsBuilder builder = new StreamsBuilder();
         builder.<String, String>stream(IN, Consumed.with(Serdes.String(), Serdes.String()))
             .mapValues(line -> lift(op, arg, line))
+            .processValues(WithStreamTime::new)
             .to(OUT, Produced.with(Serdes.String(), Serdes.String()));
 
         Properties props = new Properties();
@@ -53,10 +62,20 @@ public class MfStreamKafkaBridgeJob {
             String line;
             while ((line = r.readLine()) != null) {
                 if (line.isEmpty()) continue;
-                in.pipeInput(line);
+                String[] record = line.trim().split(" ");
+                in.pipeInput(null, record[0], Long.parseLong(record[1]) + ORIGIN);
                 System.out.println(out.readValue());
                 System.out.flush();
             }
+        }
+    }
+
+    // Writes the stream time after the value of each record.
+    public static final class WithStreamTime implements FixedKeyProcessor<String, String, String> {
+        private FixedKeyProcessorContext<String, String> context;
+        @Override public void init(FixedKeyProcessorContext<String, String> context) { this.context = context; }
+        @Override public void process(FixedKeyRecord<String, String> record) {
+            context.forward(record.withValue(record.value() + " " + (context.currentStreamTimeMs() - ORIGIN)));
         }
     }
 

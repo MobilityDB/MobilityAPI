@@ -1,20 +1,30 @@
+import org.apache.flink.api.common.eventtime.Watermark;
+import org.apache.flink.api.common.eventtime.WatermarkGenerator;
+import org.apache.flink.api.common.eventtime.WatermarkOutput;
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.functions.source.legacy.SourceFunction;
 import org.apache.flink.streaming.api.functions.sink.legacy.SinkFunction;
+import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
+import org.apache.flink.streaming.api.operators.OneInputStreamOperator;
+import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
 import org.mobilitydb.flink.meos.wirings.MeosStatelessMap;
 import functions.GeneratedFunctions;
 import jnr.ffi.Pointer;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.ArrayDeque;
 
 // The Flink-engine adapter the MobilityAPI flinkEngine spawns: a continuous
-// Flink DataStream that reads one float per line from stdin, applies a lifted
-// MEOS operation through MobilityFlink's MeosStatelessMap wiring (per-thread
-// MEOS init), and writes the transformed float per line to stdout. The control
-// plane pairs each output with its source instant's timestamp by order.
+// Flink DataStream that reads one record per line from stdin, a float and its
+// event time in microseconds since 1970, applies a lifted MEOS operation through
+// MobilityFlink's MeosStatelessMap wiring (per-thread MEOS init), and writes per
+// line to stdout the transformed float and the watermark of the stream, once the
+// watermark reaches the record. The control plane pairs each output with its
+// source instant's timestamp by order.
 // Args: <op> [arg].
 public class MfStreamBridgeJob {
 
@@ -27,13 +37,21 @@ public class MfStreamBridgeJob {
 
         DataStream<String> out = env
             .addSource(new StdinSource())
+            .assignTimestampsAndWatermarks(WatermarkStrategy
+                .<String>forGenerator(context -> new EachRecord())
+                .withTimestampAssigner((line, previous) -> eventTime(line)))
             .map(new MeosStatelessMap<String, String>(
-                (MeosStatelessMap.MeosCall<String, String>) (line) -> lift(op, arg, line)))
-            .returns(Types.STRING);
+                (MeosStatelessMap.MeosCall<String, String>) (line) -> lift(op, arg, value(line))))
+            .returns(Types.STRING)
+            .transform("with-watermark", Types.STRING, new WithWatermark());
         out.addSink(new StdoutSink());
 
         env.execute("mf-stream-bridge");
     }
+
+    // The float of a line and its event time.
+    static String value(String line) { return line.trim().split(" ")[0]; }
+    static long eventTime(String line) { return Long.parseLong(line.trim().split(" ")[1]); }
 
     // Apply one lifted operation to a single float, carried as a one-instant
     // tfloat at a fixed canonical time; return the transformed value.
@@ -63,6 +81,44 @@ public class MfStreamBridgeJob {
         return at >= 0 ? s.substring(0, at) : s;
     }
 
+    // The watermark of the stream is the greatest event time read, given after
+    // each record: the instants of a temporal value come in time order.
+    public static final class EachRecord implements WatermarkGenerator<String> {
+        private long greatest = Long.MIN_VALUE;
+        @Override public void onEvent(String line, long eventTime, WatermarkOutput out) {
+            greatest = Math.max(greatest, eventTime);
+            out.emitWatermark(new Watermark(greatest));
+        }
+        @Override public void onPeriodicEmit(WatermarkOutput out) { }
+    }
+
+    // Writes the watermark after the value of each record, once the watermark
+    // reaches the event time of the record.
+    public static final class WithWatermark extends AbstractStreamOperator<String>
+            implements OneInputStreamOperator<String, String> {
+        private long watermark = Long.MIN_VALUE;
+        private transient ArrayDeque<StreamRecord<String>> waiting;
+        @Override public void open() throws Exception {
+            super.open();
+            waiting = new ArrayDeque<>();
+        }
+        @Override public void processElement(StreamRecord<String> record) {
+            waiting.add(record.copy(record.getValue()));
+            release();
+        }
+        @Override public void processWatermark(org.apache.flink.streaming.api.watermark.Watermark mark) throws Exception {
+            watermark = mark.getTimestamp();
+            release();
+            super.processWatermark(mark);
+        }
+        private void release() {
+            while (!waiting.isEmpty() && waiting.peek().getTimestamp() <= watermark) {
+                StreamRecord<String> record = waiting.poll();
+                output.collect(record.copy(record.getValue() + " " + watermark));
+            }
+        }
+    }
+
     // Unbounded source: one input line per stream record, until stdin closes.
     public static final class StdinSource implements SourceFunction<String> {
         private volatile boolean running = true;
@@ -76,7 +132,7 @@ public class MfStreamBridgeJob {
         @Override public void cancel() { running = false; }
     }
 
-    // Sink: one transformed value per line on stdout, flushed for streaming.
+    // Sink: one transformed value and its watermark per line on stdout, flushed for streaming.
     public static final class StdoutSink implements SinkFunction<String> {
         @Override public void invoke(String value, Context ctx) {
             System.out.println(value);

@@ -163,6 +163,17 @@ operations:
     channel: { $ref: '#/channels/kafkaResults' }
 
 components:
+  schemas:
+    watermark:
+      type: string
+      format: date-time
+      description: >-
+        the greatest time among the records the query has read when it makes the
+        event: every record of an earlier time has been read, save one that
+        arrives late. On records in time order it is the time of the event's own
+        record, and for a window that of the record that closes it. A replay
+        that starts again starts its watermark again. A MobilityAPI extension,
+        absent before a record whose time can be read.
   messages:
     transform:
       name: transform
@@ -173,6 +184,7 @@ components:
         required: [datetime, value]
         properties:
           datetime: { type: string }
+          watermark: { $ref: '#/components/schemas/watermark' }
           value: { type: number }
           property: { type: string }
           operation: { type: string }
@@ -186,6 +198,7 @@ components:
         properties:
           windowStart: { type: string }
           windowEnd: { type: string }
+          watermark: { $ref: '#/components/schemas/watermark' }
           aggregation: { type: string, enum: [COUNT, SUM, AVG, MIN, MAX] }
           value: { type: number }
           count: { type: integer }
@@ -200,6 +213,7 @@ components:
         properties:
           windowStart: { type: string }
           windowEnd: { type: string }
+          watermark: { $ref: '#/components/schemas/watermark' }
           aggregation: { type: string, enum: [COUNT, LENGTH, AREA, VOLUME, INTERSECT, TO_TRAJ] }
           value:
             description: >-
@@ -225,6 +239,7 @@ components:
         required: [datetime, coordinates, sequence]
         properties:
           datetime: { type: string }
+          watermark: { $ref: '#/components/schemas/watermark' }
           coordinates:
             type: array
             items: { type: number }
@@ -246,6 +261,7 @@ components:
         properties:
           id: { type: integer, description: the identifier of the feature }
           datetime: { type: string }
+          watermark: { $ref: '#/components/schemas/watermark' }
           coordinates:
             type: array
             items: { type: number }

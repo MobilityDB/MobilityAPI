@@ -78,8 +78,15 @@ replay of stored values: a producer `POST`s records to `…/ingest` and every li
 query on the property processes them in real time — the broker-agnostic form of
 the EDR Pub/Sub source (a Kafka/MQTT binding feeds the same hub).
 
+Each event has a member `watermark`, the greatest time among the records the query
+has read: every record of an earlier time has been read, save one that arrives
+late. On records in time order it is the time of the event's own record, and for a
+window that of the record that closes it. A replay that starts again starts its
+watermark again. The watermark is the same on each engine: the Flink and Kafka
+Streams jobs answer it with each value.
+
 The geometry query streams the moving feature's position as `{datetime,
-coordinates}` events — the feed an animated map consumes. The animated maps of
+coordinates, sequence, watermark}` events — the feed an animated map consumes. The animated maps of
 this tutorial are the pages of
 [MobilityDeck's `stream/map`](https://github.com/MobilityDB/MobilityDeck/tree/main/stream/map):
 a browser subscribes to the SSE stream, and

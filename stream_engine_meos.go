@@ -148,7 +148,8 @@ func (h *meosHandle) runTransform(ctx context.Context, spec QuerySpec, source <-
 				h.setStatus("failed")
 				return
 			}
-			ev := Event{"datetime": out.T, "value": out.V, "property": spec.Pname, "operation": spec.Op}
+			h.clock.read(in)
+			ev := h.clock.stamp(Event{"datetime": out.T, "value": out.V, "property": spec.Pname, "operation": spec.Op})
 			if !h.emit(ctx, ev) {
 				return
 			}
@@ -179,9 +180,17 @@ func (h *meosHandle) runAggregate(ctx context.Context, spec QuerySpec, source <-
 				h.setStatus("stopped")
 				return
 			}
+			if in.Restart {
+				if spec.Window.Type == "TUMBLING" && len(win) > 0 &&
+					!h.emitWindow(ctx, spec, win, unixRFC3339(winEndUnix-tumblingSpan), unixRFC3339(winEndUnix)) {
+					return
+				}
+				win = win[:0]
+			}
+			h.clock.read(in)
 			if spec.Window.Type == "TUMBLING" {
 				ts := instantUnix(in, len(win)) // best-effort event time
-				if len(win) > 0 && (in.Restart || ts >= winEndUnix) {
+				if len(win) > 0 && ts >= winEndUnix {
 					if !h.emitWindow(ctx, spec, win, unixRFC3339(winEndUnix-tumblingSpan), unixRFC3339(winEndUnix)) {
 						return
 					}
@@ -192,9 +201,6 @@ func (h *meosHandle) runAggregate(ctx context.Context, spec QuerySpec, source <-
 				}
 				win = append(win, in)
 			} else { // COUNT
-				if in.Restart {
-					win = win[:0]
-				}
 				win = append(win, in)
 				if len(win) >= spec.Window.Size {
 					if !h.emitWindow(ctx, spec, win, rfc3339(win[0].T), rfc3339(win[len(win)-1].T)) {
@@ -261,6 +267,7 @@ func (h *meosHandle) runHopping(ctx context.Context, spec QuerySpec, source <-ch
 				}
 				idx = 0
 			}
+			h.clock.read(in)
 			t := instantUnix(in, idx)
 			if idx == 0 {
 				nextEmit = nextMultiple(t, hop)
@@ -322,7 +329,7 @@ func (h *meosHandle) emitWindow(ctx context.Context, spec QuerySpec, win []Insta
 		"value":       val,
 		"count":       count,
 	}
-	return h.emit(ctx, ev)
+	return h.emit(ctx, h.clock.stamp(ev))
 }
 
 func (h *meosHandle) emit(ctx context.Context, ev Event) bool {
@@ -558,6 +565,7 @@ func instantUnix(in Instant, idx int) int64 {
 // meosHandle exposes the result channel and the live status of a running query.
 type meosHandle struct {
 	results chan Event
+	clock   eventClock // of the records read, held by the goroutine of #run
 	mu      sync.Mutex
 	status  string
 }

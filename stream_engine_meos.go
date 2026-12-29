@@ -158,7 +158,9 @@ func (h *meosHandle) runTransform(ctx context.Context, spec QuerySpec, source <-
 
 // runAggregate groups records into windows and emits one aggregate per window.
 // COUNT windows close every spec.Window.Size records; TUMBLING windows close
-// when a record's timestamp crosses the next span boundary.
+// when a record's timestamp crosses the next span boundary. A replay that starts
+// again has given every record of its pass: the open TUMBLING window closes and
+// a COUNT window that lacks records is dropped, as #geometryWindows does.
 func (h *meosHandle) runAggregate(ctx context.Context, spec QuerySpec, source <-chan Instant) {
 	if spec.Window.Type == "HOPPING" {
 		h.runHopping(ctx, spec, source)
@@ -179,17 +181,20 @@ func (h *meosHandle) runAggregate(ctx context.Context, spec QuerySpec, source <-
 			}
 			if spec.Window.Type == "TUMBLING" {
 				ts := instantUnix(in, len(win)) // best-effort event time
-				if len(win) > 0 && ts >= winEndUnix {
+				if len(win) > 0 && (in.Restart || ts >= winEndUnix) {
 					if !h.emitWindow(ctx, spec, win, unixRFC3339(winEndUnix-tumblingSpan), unixRFC3339(winEndUnix)) {
 						return
 					}
 					win = win[:0]
 				}
 				if len(win) == 0 {
-					winEndUnix = ts - (ts % tumblingSpan) + tumblingSpan
+					winEndUnix = nextMultiple(ts, tumblingSpan)
 				}
 				win = append(win, in)
 			} else { // COUNT
+				if in.Restart {
+					win = win[:0]
+				}
 				win = append(win, in)
 				if len(win) >= spec.Window.Size {
 					if !h.emitWindow(ctx, spec, win, rfc3339(win[0].T), rfc3339(win[len(win)-1].T)) {
@@ -205,6 +210,8 @@ func (h *meosHandle) runAggregate(ctx context.Context, spec QuerySpec, source <-
 // runHopping emits one aggregate every hop over the records of the last span —
 // overlapping windows. It keeps a buffer of recent records, advances the emit
 // boundary by the hop, and evicts records that can no longer fall in any window.
+// A replay that starts again has given every record of its pass, so the windows
+// that hold its last records are emitted, as #geometryWindows does.
 func (h *meosHandle) runHopping(ctx context.Context, spec QuerySpec, source <-chan Instant) {
 	span := tumblingSpanSeconds(spec.Window)
 	hop := hopSeconds(spec.Window)
@@ -212,7 +219,30 @@ func (h *meosHandle) runHopping(ctx context.Context, spec QuerySpec, source <-ch
 	var bufT []int64
 	idx := 0
 	var nextEmit int64
-	started := false
+	// emitNext emits the window that ends at nextEmit, if it holds a record, and
+	// moves to the next one
+	emitNext := func() bool {
+		lo := nextEmit - span
+		var win []Instant
+		for i, bt := range bufT {
+			if bt >= lo && bt < nextEmit {
+				win = append(win, buf[i])
+			}
+		}
+		if len(win) > 0 {
+			if !h.emitWindow(ctx, spec, win, unixRFC3339(lo), unixRFC3339(nextEmit)) {
+				return false
+			}
+		}
+		nextEmit += hop
+		k := 0
+		for k < len(bufT) && bufT[k] < nextEmit-span {
+			k++
+		}
+		buf = buf[k:]
+		bufT = bufT[k:]
+		return true
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -223,38 +253,37 @@ func (h *meosHandle) runHopping(ctx context.Context, spec QuerySpec, source <-ch
 				h.setStatus("stopped")
 				return
 			}
-			t := instantUnix(in, idx)
-			idx++
-			if !started {
-				nextEmit = t - (t % hop) + hop
-				started = true
-			}
-			buf = append(buf, in)
-			bufT = append(bufT, t)
-			for t >= nextEmit {
-				lo := nextEmit - span
-				var win []Instant
-				for i, bt := range bufT {
-					if bt >= lo && bt < nextEmit {
-						win = append(win, buf[i])
-					}
-				}
-				if len(win) > 0 {
-					if !h.emitWindow(ctx, spec, win, unixRFC3339(lo), unixRFC3339(nextEmit)) {
+			if in.Restart {
+				for len(buf) > 0 {
+					if !emitNext() {
 						return
 					}
 				}
-				nextEmit += hop
-				keepFrom := nextEmit - span
-				k := 0
-				for k < len(bufT) && bufT[k] < keepFrom {
-					k++
+				idx = 0
+			}
+			t := instantUnix(in, idx)
+			if idx == 0 {
+				nextEmit = nextMultiple(t, hop)
+			}
+			idx++
+			buf = append(buf, in)
+			bufT = append(bufT, t)
+			for t >= nextEmit {
+				if !emitNext() {
+					return
 				}
-				buf = buf[k:]
-				bufT = bufT[k:]
 			}
 		}
 	}
+}
+
+// nextMultiple is the least multiple of step after t, before 1970 as after it.
+func nextMultiple(t, step int64) int64 {
+	r := t % step
+	if r < 0 {
+		r += step
+	}
+	return t - r + step
 }
 
 // unixRFC3339 writes a window bound, in Unix seconds, as an RFC 3339 UTC time.

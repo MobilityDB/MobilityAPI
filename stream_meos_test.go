@@ -307,3 +307,59 @@ func TestMeosTumblingWindow(t *testing.T) {
 		t.Errorf("consecutive tumbling windows do not meet: %v then %v", evs[0]["windowEnd"], evs[1]["windowStart"])
 	}
 }
+
+// A replay starts again from its first record: each pass answers the windows of
+// the first one, the last of a pass among them, and they are those of a geometry
+// query over the same times (#geometryWindows). The times are before 1970 and
+// after it, as a window starts at a multiple of its span on both sides.
+func TestMeosWindowsOfEachPass(t *testing.T) {
+	for _, base := range []string{"2026-01-01T00:00:0%dZ", "1969-12-31T23:59:3%dZ"} {
+		var insts []Instant
+		var times []int64
+		for i, sec := range []int{1, 2, 3, 5, 7} {
+			in := Instant{T: fmt.Sprintf(base, sec), V: float64(10 * i)}
+			insts = append(insts, in)
+			times = append(times, (instantUnix(in, 0)-pgEpochUnix)*1000000)
+		}
+		for _, w := range []Window{
+			{Type: "TUMBLING", Size: 3, Unit: "SECONDS"},
+			{Type: "HOPPING", Size: 4, Unit: "SECONDS", Hop: 2, HopUnit: "SECONDS"},
+			{Type: "COUNT", Size: 2},
+		} {
+			t.Run(base[:4]+" "+w.Type, func(t *testing.T) {
+				want := geometryWindows(times, w)
+				if len(want) == 0 {
+					t.Fatal("no window to answer")
+				}
+				e, _ := defaultStreamEngine()
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				h, err := e.Submit(ctx, QuerySpec{Agg: "COUNT", Window: w}, replayInstants(ctx, insts, time.Millisecond))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := 0; i < 3*len(want); i++ {
+					select {
+					case ev := <-h.Results():
+						win := want[i%len(want)]
+						start, _ := time.Parse(time.RFC3339, ev["windowStart"].(string))
+						end, _ := time.Parse(time.RFC3339, ev["windowEnd"].(string))
+						count := 0
+						for _, at := range times {
+							if at >= win.lo && (at < win.hi || (win.upperInc && at == win.hi)) {
+								count++
+							}
+						}
+						if start.UTC().Format(time.RFC3339Nano) != pgTimeRFC3339(win.lo) ||
+							end.UTC().Format(time.RFC3339Nano) != pgTimeRFC3339(win.hi) || ev["count"] != count {
+							t.Errorf("result %d = [%v, %v] count %v, want [%s, %s] count %d", i, ev["windowStart"],
+								ev["windowEnd"], ev["count"], pgTimeRFC3339(win.lo), pgTimeRFC3339(win.hi), count)
+						}
+					case <-time.After(3 * time.Second):
+						t.Fatalf("only %d of %d results", i, 3*len(want))
+					}
+				}
+			})
+		}
+	}
+}

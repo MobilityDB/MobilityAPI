@@ -50,13 +50,13 @@ func geometryWindows(times []int64, w Window) []geoWindow {
 	first, last := unix(times[0]), unix(times[len(times)-1])
 	span := tumblingSpanSeconds(w)
 	if w.Type == "TUMBLING" {
-		for lo := first - (first % span); lo <= last; lo += span {
+		for lo := nextMultiple(first, span) - span; lo <= last; lo += span {
 			out = append(out, geoWindow{usec(lo), usec(lo + span), false})
 		}
 		return out
 	}
 	hop := hopSeconds(w)
-	for end := first - (first % hop) + hop; end-span <= last; end += hop {
+	for end := nextMultiple(first, hop); end-span <= last; end += hop {
 		out = append(out, geoWindow{usec(end - span), usec(end), false})
 	}
 	return out

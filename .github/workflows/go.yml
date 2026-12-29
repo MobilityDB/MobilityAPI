@@ -385,36 +385,41 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # The runtime of MobilitySpark is the artifact of the newest successful run of
-      # MobilitySpark main: its jar and the JMEOS jar with the jars it reaches libmeos
-      # through. The libmeos it reaches is this job's, built under /usr/local by the
-      # provisioning step from the MobilityDB commit under test, as the suite above
-      # loads it: a libmeos links the GDAL its runner builds, so one built on another
-      # runner does not load here. The JMEOS jar binds the functions of the catalog of
-      # MobilityDB master when that run built it, and this libmeos is master now; the
-      # daily run of MobilitySpark main keeps the two within a day, and a function of
-      # MEOS changed between them fails this step until MobilitySpark main runs again.
-      # Spark is the release MobilitySpark builds against.
-      # The server loads MobilitySpark's extension and writes its tables under the
-      # job's directory; tools/sparkload loads the fixture through Spark Connect.
+      # The runtime of MobilitySpark is the newest its main branch keeps, which its
+      # build keeps as its last step, the tests passed: its jar and the JMEOS jar
+      # with the jars it reaches libmeos through. The libmeos it reaches is this
+      # job's, built under /usr/local by the provisioning step from the MobilityDB
+      # commit under test, as the suite above loads it: a libmeos links the GDAL its
+      # runner builds, so one built on another runner does not load here. The JMEOS
+      # jar binds the functions of the catalog of MobilityDB master when that run
+      # built it, and this libmeos is master now; the daily run of MobilitySpark main
+      # keeps the two within a day, and a function of MEOS changed between them fails
+      # this step until MobilitySpark main runs again. Spark is the release
+      # MobilitySpark builds against, as the Spark project publishes it on PyPI: its
+      # bin, sbin and jars, the Connect server among them. The server loads
+      # MobilitySpark's extension and writes its tables under the job's directory;
+      # tools/sparkload loads the fixture through Spark Connect.
       - name: Start Spark Connect with MobilitySpark main and load the fixture
         env:
+          SPARK_URL: https://files.pythonhosted.org/packages/ae/40/1414582f16c1d7b051c668c2e19c62d21a18bd181d944cb24f5ddbb2423f/pyspark-4.0.1.tar.gz
+          SPARK_SHA256: 9d1f22d994f60369228397e3479003ffe2dd736ba79165003246ff7bd48e2c73
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --repo MobilityDB/MobilitySpark --branch main \
-            --workflow maven.yml --status success --limit 1 \
-            --json databaseId,headSha,createdAt \
-            --jq '.[0] | "\(.databaseId) \(.headSha) \(.createdAt)"')
+          run=$(gh api "repos/MobilityDB/MobilitySpark/actions/artifacts?name=mobilityspark-runtime-linux_amd64&per_page=100" \
+            --jq '[.artifacts[] | select(.workflow_run.head_branch == "main" and (.expired | not))]
+              | max_by(.created_at) | "\(.workflow_run.id) \(.workflow_run.head_sha) \(.created_at)"')
           read -r id sha at <<< "$run"
-          echo "MobilitySpark main $sha, run $id, started $at"
+          echo "MobilitySpark main $sha, run $id, kept $at"
           gh run download "$id" --repo MobilityDB/MobilitySpark \
             --name mobilityspark-runtime-linux_amd64 --dir sparkrt
-          curl -fsSL https://archive.apache.org/dist/spark/spark-4.0.1/spark-4.0.1-bin-hadoop3.tgz \
-            | tar -xz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o pyspark.tar.gz "$SPARK_URL"
+          echo "$SPARK_SHA256  pyspark.tar.gz" | sha256sum -c
+          tar -xzf pyspark.tar.gz pyspark-4.0.1/deps
           jars=$(ls "$PWD"/sparkrt/jars/*.jar | paste -sd, -)
-          export SPARK_HOME="$PWD/spark-4.0.1-bin-hadoop3"
+          export SPARK_HOME="$PWD/pyspark-4.0.1/deps"
           SPARK_LOG_DIR="$PWD/spark-logs" LD_LIBRARY_PATH=/usr/local/lib \
-            "$SPARK_HOME/sbin/start-connect-server.sh" \
+            bash "$SPARK_HOME/sbin/spark-daemon.sh" submit \
+            org.apache.spark.sql.connect.service.SparkConnectServer 1 --name "Spark Connect server" \
             --master 'local[2]' --jars "$jars" \
             --conf spark.sql.extensions=org.mobilitydb.spark.catalyst.MobilitySparkExtensions \
             --conf spark.sql.session.timeZone=UTC \

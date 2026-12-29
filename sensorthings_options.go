@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,7 @@ type staOptions struct {
 	distinct  bool
 	expand    []staExpand
 	order     []staOrder
+	filter    *staExpr
 	top, skip *int
 	count     bool
 	metadata  string   // the metadata parameter of $format, "" when not stated
@@ -30,19 +32,12 @@ type staExpand struct {
 	options  staOptions
 }
 
-// staOrder is one expression of $orderby: a path to an attribute, which may lead
-// over relations to one entity.
+// staOrder is one expression of $orderby. One that is a path to an attribute,
+// which may lead over relations to one entity, has it in path.
 type staOrder struct {
 	path []string
+	expr staExpr
 	desc bool
-}
-
-// errStaUnserved is a query option of the standard this service does not serve,
-// a refusal of its own kind as #errStaNothing is.
-type errStaUnserved string
-
-func (e errStaUnserved) Error() string {
-	return "the query option " + string(e) + " is not implemented"
 }
 
 // staSplitOutside splits text at a separator outside parentheses and outside a
@@ -122,7 +117,7 @@ func staReadOptions(set string, pairs []string, nested bool) (o staOptions, err 
 		case name == "$skiptoken" && !nested:
 			o.token = value
 		case name == "$filter":
-			err = errStaUnserved(name)
+			err = o.readFilter(set, value)
 		default:
 			err = fmt.Errorf("no such query option here: %s", name)
 		}
@@ -137,7 +132,7 @@ func staReadOptions(set string, pairs []string, nested bool) (o staOptions, err 
 	}
 	for _, by := range o.order {
 		if p := strings.Join(by.path, "/"); o.distinct && !selected[p] {
-			return o, fmt.Errorf("$orderby of distinct values names %s, which is not selected", p)
+			return o, fmt.Errorf("$orderby of distinct values takes the attributes selected, and %q is none", p)
 		}
 	}
 	return o, nil
@@ -147,8 +142,8 @@ func staReadOptions(set string, pairs []string, nested bool) (o staOptions, err 
 // an entity set on a set alone, and of a value or a reference only its format.
 func (o staOptions) applies(set, part bool) error {
 	switch {
-	case !set && (o.order != nil || o.top != nil || o.skip != nil || o.count || o.distinct || o.token != ""):
-		return fmt.Errorf("$orderby, $top, $skip, $count and $select=distinct: apply to an entity set")
+	case !set && (o.filter != nil || o.order != nil || o.top != nil || o.skip != nil || o.count || o.distinct || o.token != ""):
+		return fmt.Errorf("$filter, $orderby, $top, $skip, $count and $select=distinct: apply to an entity set")
 	case part && (o.paths != nil || o.expand != nil):
 		return fmt.Errorf("$select and $expand apply to entities")
 	case o.distinct && o.expand != nil:
@@ -242,29 +237,37 @@ func (o *staOptions) readExpand(set, value string) error {
 	return nil
 }
 
-// readOrder reads $orderby: paths, each ascending unless it says desc.
+// readFilter reads $filter, an expression.
+func (o *staOptions) readFilter(set, value string) error {
+	e, err := staParse(set, value)
+	if err != nil {
+		return fmt.Errorf("$filter: %w", err)
+	}
+	o.filter = &e
+	return nil
+}
+
+var staWay = regexp.MustCompile(`\s(asc|desc)\s*$`)
+
+// readOrder reads $orderby: expressions, each ascending unless it says desc.
 func (o *staOptions) readOrder(set, value string) error {
-	for _, item := range strings.Split(value, ",") {
-		words := strings.Fields(item)
-		if len(words) == 0 || len(words) > 2 || len(words) == 2 && words[1] != "asc" && words[1] != "desc" {
-			return fmt.Errorf("$orderby takes an attribute and asc or desc, not %q", strings.TrimSpace(item))
+	items, err := staSplitOutside(value, ',')
+	if err != nil {
+		return fmt.Errorf("$orderby: %w", err)
+	}
+	for _, item := range items {
+		by := staOrder{}
+		if m := staWay.FindStringSubmatchIndex(item); m != nil {
+			by.desc = item[m[2]:m[3]] == "desc"
+			item = item[:m[0]]
 		}
-		path, at := strings.Split(words[0], "/"), set
-		rest := path
-		for len(rest) > 1 {
-			relation, ok := staRelationNamed(at, rest[0])
-			if !ok {
-				break
-			}
-			if relation.many {
-				return fmt.Errorf("$orderby: %s leads to several entities", rest[0])
-			}
-			at, rest = relation.target, rest[1:]
-		}
-		if err := staAttributePath(at, rest); err != nil {
+		if by.expr, err = staParse(set, item); err != nil {
 			return fmt.Errorf("$orderby: %w", err)
 		}
-		o.order = append(o.order, staOrder{path, len(words) == 2 && words[1] == "desc"})
+		if by.expr.op == "path" {
+			by.path = by.expr.path
+		}
+		o.order = append(o.order, by)
 	}
 	return nil
 }

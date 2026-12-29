@@ -302,8 +302,8 @@ func near(v any, want float64) bool {
 	return ok && f-want < 1e-6 && want-f < 1e-6
 }
 
-// A request that names nothing answers 404, and a query option the service does
-// not evaluate 501 rather than an answer that ignores it.
+// A request that names nothing answers 404, and one whose query option is no
+// expression 400.
 func TestLiveSensorThingsRefusals(t *testing.T) {
 	mux, done := atsLiveMux(t)
 	defer done()
@@ -318,7 +318,8 @@ func TestLiveSensorThingsRefusals(t *testing.T) {
 		"Things/Datastreams":                      404,
 		"Features('1')":                           404,
 		"Datastreams('conformance:1:nothing')":    404,
-		"Observations?$filter=result%20gt%2012":   501,
+		"Observations?$filter=result%20gt%2012":   200,
+		"Observations?$filter=result%20gt":        400,
 		"Things('conformance:1')/Datastreams?a=b": 200,
 		// 08:05 is between two instants: the value there is interpolated, and
 		// no observation is stated at it

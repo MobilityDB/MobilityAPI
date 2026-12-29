@@ -879,8 +879,8 @@ func staReference(e staEntity) staEntity { return staEntity{{"@id", e.attribute(
 // staRead answers a resource path: the service document, an entity set, an entity, the entities a
 // relation leads to, 204 when it leads to at most one and there is none, their
 // references ($ref), or an attribute of an entity, 204 when it has no value, in
-// JSON or by its raw value ($value). A system query option this tier does not
-// evaluate is refused: an answer that ignored a $filter would not be the one asked.
+// JSON or by its raw value ($value). A system query option the
+// standard does not name is refused.
 func staRead(w http.ResponseWriter, r *http.Request) {
 	nothing := func() { httpErr(w, 404, "no such resource: "+r.PathValue("path")) }
 	path := staSplit(r.PathValue("path"))
@@ -900,10 +900,7 @@ func staRead(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = o.applies(t.many && len(t.rest) == 0 || len(t.rest) == 1 && t.rest[0] == "$ref" && t.many, len(t.rest) > 0)
 	}
-	if unserved := errStaUnserved(""); errors.As(err, &unserved) {
-		httpErr(w, 501, err.Error())
-		return
-	} else if err != nil {
+	if err != nil {
 		httpErr(w, 400, err.Error())
 		return
 	}

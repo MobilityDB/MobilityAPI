@@ -1,4 +1,5 @@
 {
+  "@context": "/v2.0/$metadata#Things/$entity",
   "@id": "/v2.0/Things('conformance:1')",
   "id": "conformance:1",
   "name": "Alpha",

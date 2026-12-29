@@ -1,4 +1,5 @@
 {
+  "@context": "/v2.0/$metadata#Observations",
   "value": [
     {
       "@id": "/v2.0/Observations('conformance:1:anchored:20260101T080000Z')",

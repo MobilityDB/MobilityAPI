@@ -272,10 +272,10 @@ func routeTable() []route {
 		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/stream", streamQuery, extension},
 		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/ws", websocketQuery, extension},
 		{"DELETE", "/collections/{cid}/tgsequence/queries/{qid}", deleteQuery, extension},
-		// OGC SensorThings API: an entity set, or an entity of it by its key, and
-		// the entities each is related to.
-		{"GET", "/v2.0/{entities}", staEntities, confSTADataModel},
-		{"GET", "/v2.0/{entities}/{relation}", staRelated, confSTADataModel},
+		// OGC SensorThings API: the data model, and every resource path over it
+		{"GET", "/v2.0", staServiceDocument, confSTADataModel},
+		{"GET", "/v2.0/$metadata", staMetadataDocument, confSTADataModel},
+		{"GET", "/v2.0/{path...}", staRead, confSTADataModel},
 	}
 	// OGC API - EDR: the queries of a collection (#edrCollectionQuery), the
 	// instances of a raster collection, one per period, and the queries of each.
@@ -1867,8 +1867,9 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			"/collections/{cid}/tgsequence/queries/{qid}/ws":     get("The positions of the moving features of a collection, each with the identifier of its feature, over a WebSocket (see api/streaming-asyncapi.yaml)"),
 			"/collections/{cid}/export":                          get("Bulk lakehouse export: NDJSON, or ?format=parquet (WKB + bbox/time sidecar)"),
 			"/collections/{cid}/coverage":                        get("OGC API - Coverages: the raster of one period of a raster collection, subset by bbox, datetime, subset and properties, as GeoTIFF or CoverageJSON"),
-			"/v2.0/{entities}":                                   get("OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), or one entity of it by its key, as Things('ships:1')"),
-			"/v2.0/{entities}/{relation}":                        get("OGC SensorThings API: the entities a navigation attribute of an entity leads to, as Things('ships:1')/HistoricalLocations"),
+			"/v2.0":                                              get("OGC SensorThings API: the service document, its entity sets and the requirements the service implements"),
+			"/v2.0/$metadata":                                    get("OGC SensorThings API: the data model, in the JSON representation of the OData Common Schema Definition Language"),
+			"/v2.0/{path...}":                                    get("OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), an entity of it by its key, as Things('ships:1'), and from an entity its relations, its attributes, their raw value ($value) and the references of a relation ($ref), as Things('ships:1')/Datastreams"),
 			"/collections/{cid}/schema":                          get("OGC API - Coverages: the fields of a raster collection, one per band"),
 			"/collections/{cid}/bulk":                            map[string]any{"post": op("Bulk ingest (extension): a batch of (vehicleId, position, time) observations as GeoJSON Points or GeoParquet, optionally gzip/deflate/br/zstd-compressed; each is appended as one instant")},
 		},

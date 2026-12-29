@@ -1,4 +1,5 @@
 {
+  "@context": "/v2.0/$metadata#ObservedProperties",
   "value": [
     {
       "@id": "/v2.0/ObservedProperties('conformance:anchored')",

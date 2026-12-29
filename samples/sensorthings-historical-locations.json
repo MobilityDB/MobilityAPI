@@ -1,4 +1,5 @@
 {
+  "@context": "/v2.0/$metadata#HistoricalLocations",
   "value": [
     {
       "@id": "/v2.0/HistoricalLocations('conformance:1:20260101T080000Z')",

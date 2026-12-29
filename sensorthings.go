@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -738,32 +739,120 @@ func staReadNone(context.Context, staSel, staEmit) error { return nil }
 // single quotes with the quotes it holds doubled.
 var staSegment = regexp.MustCompile(`^(?s)([A-Za-z]+)(?:\('((?:[^']|'')*)'\))?$`)
 
-// staAddress reads the entity set a request addresses, and the entity its key
-// selects, when it has one. It answers the request and false for an address that
-// names nothing, and for one asking for a system query option, which this tier
-// does not evaluate: an answer that ignored a $filter would not be the one asked.
-func staAddress(w http.ResponseWriter, r *http.Request) (set string, sel staSel, keyed, ok bool) {
-	for k := range r.URL.Query() {
-		if strings.HasPrefix(k, "$") {
-			httpErr(w, 501, "the query option "+k+" is not implemented")
-			return "", sel, false, false
+// staSplit splits a resource path at its slashes, those a quoted key holds aside.
+func staSplit(path string) []string {
+	quoted := false
+	return strings.FieldsFunc(path, func(c rune) bool {
+		if c == '\'' {
+			quoted = !quoted
+		}
+		return c == '/' && !quoted
+	})
+}
+
+// staKeyed reads the name and the key of a segment, the key nil when it has none.
+func staKeyed(segment string) (name string, key *string) {
+	m := staSegment.FindStringSubmatch(segment)
+	if m == nil {
+		return "", nil
+	}
+	if strings.HasSuffix(m[0], ")") {
+		k := strings.ReplaceAll(m[2], "''", "'")
+		key = &k
+	}
+	return m[1], key
+}
+
+// staMeet is the selection of what two selections of one entity set both select,
+// false when they agree on nothing.
+func staMeet(a, b staSel) (staSel, bool) {
+	if a.cid == "" {
+		a.cid = b.cid
+	}
+	if a.fid == nil {
+		a.fid = b.fid
+	}
+	if a.name == nil {
+		a.name = b.name
+	}
+	if a.at == "" {
+		a.at = b.at
+	}
+	a.last = a.last || b.last
+	return a, (b.cid == "" || a.cid == b.cid) && (b.fid == nil || *a.fid == *b.fid) &&
+		(b.name == nil || *a.name == *b.name) && (b.at == "" || a.at == b.at)
+}
+
+// errStaNothing is a path that addresses nothing.
+type errStaNothing string
+
+func (e errStaNothing) Error() string { return string(e) }
+
+// staTarget is what a resource path addresses: a selection of an entity set, all
+// of it or the one entity it identifies, which one holds, nil when a relation
+// leads to none; and the rest of the path, an attribute of that entity.
+type staTarget struct {
+	set    string
+	source staSet
+	sel    staSel
+	many   bool
+	one    staEntity
+	rest   []string
+}
+
+// staResolve follows a resource path (clauses 9.6.4 to 9.6.11) from its entity set
+// over the relations of #staModel: each entity on the way exists, and one named by
+// its key in a related set is of that set.
+func staResolve(ctx context.Context, path []string) (t staTarget, err error) {
+	name, key := staKeyed(path[0])
+	source, ok := staSets[name]
+	if !ok {
+		return t, errStaNothing("no such entity set: " + path[0])
+	}
+	t = staTarget{set: name, source: source, many: true, rest: path[1:]}
+	for segment := path[0]; ; {
+		if key != nil {
+			own, ok := staSets[t.set].key(*key)
+			both, meet := staMeet(own, t.sel)
+			if !ok || !meet {
+				return t, errStaNothing("no such entity: " + segment)
+			}
+			t.sel, t.many = both, false
+		}
+		if t.many {
+			return t, nil
+		}
+		if t.one, err = staOne(ctx, t.source, t.sel); err != nil {
+			return t, err
+		}
+		if t.one == nil && (key != nil || len(t.rest) > 0 && t.rest[0] != "$ref") {
+			return t, errStaNothing("no such entity: " + segment)
+		}
+		if key != nil {
+			t.sel, _ = staSets[t.set].key(*key)
+		}
+		if len(t.rest) == 0 {
+			return t, nil
+		}
+		var relation *staRelation
+		name, key = staKeyed(t.rest[0])
+		for _, r := range staRelationsOf(t.set) {
+			if r.name == name {
+				relation = &r
+			}
+		}
+		if relation == nil || key != nil && !relation.many {
+			return t, nil
+		}
+		segment, t.rest = t.rest[0], t.rest[1:]
+		related := staRelate[t.set+"/"+relation.name]
+		t.set, t.many, t.source = relation.target, relation.many, staSets[relation.target]
+		if related != nil {
+			t.sel = related(t.sel)
+		} else {
+			t.source, t.sel = staSet{key: staNoKey, read: staReadNone}, staSel{}
 		}
 	}
-	m := staSegment.FindStringSubmatch(r.PathValue("entities"))
-	if m != nil {
-		set = m[1]
-	}
-	if _, ok := staSets[set]; !ok {
-		httpErr(w, 404, "no such entity set: "+r.PathValue("entities"))
-		return "", sel, false, false
-	}
-	if keyed = strings.HasSuffix(m[0], ")"); keyed {
-		if sel, ok = staSets[set].key(strings.ReplaceAll(m[2], "''", "'")); !ok {
-			httpErr(w, 404, "no such entity: "+m[0])
-			return "", sel, false, false
-		}
-	}
-	return set, sel, keyed, true
 }
 
 // staOne reads the entity a selection identifies, nil when there is none.
@@ -777,20 +866,21 @@ func staOne(ctx context.Context, set staSet, sel staSel) (one staEntity, err err
 	return one, err
 }
 
-// staWriteSet writes the entities of a selection as they are read, so memory is
+// staWriteSet writes the entities of a selection, each as a function projects it, as they are read, so memory is
 // bounded whatever their number. An error before the first is answered with its
 // status; one after it aborts the connection, since the status is sent and a
 // document closed there would read as a complete set.
-func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel) {
+func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel, context string, as func(staEntity) staEntity) {
 	bw := bufio.NewWriterSize(w, 64*1024)
 	n := 0
 	begin := func() {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(200)
-		bw.WriteString(`{"value":[`)
+		c, _ := json.Marshal(context)
+		bw.WriteString(`{"@context":` + string(c) + `,"value":[`)
 	}
 	err := set.read(r.Context(), sel, func(e staEntity) error {
-		b, err := json.Marshal(e)
+		b, err := json.Marshal(as(e))
 		if err != nil {
 			return err
 		}
@@ -818,72 +908,115 @@ func staWriteSet(w http.ResponseWriter, r *http.Request, set staSet, sel staSel)
 	bw.Flush()
 }
 
-// staEntities answers an entity set, or the entity its key names (clauses 9.6.4
-// and 9.6.5).
-func staEntities(w http.ResponseWriter, r *http.Request) {
-	set, sel, keyed, ok := staAddress(w, r)
-	if !ok {
+// attribute answers the value of a member of an entity.
+func (e staEntity) attribute(name string) any {
+	for _, a := range e {
+		if a.name == name {
+			return a.value
+		}
+	}
+	return nil
+}
+
+func staWhole(e staEntity) staEntity { return e }
+
+// staContext is the context URL (clause 9.9.2.1): the metadata document, and in
+// it what a document holds.
+func staContext(of string) string { return staRoot + "$metadata#" + of }
+
+// staWithin is an entity as a document of its own, which names its context.
+func staWithin(context string, e staEntity) staEntity {
+	return append(staEntity{{"@context", context}}, e...)
+}
+
+// staReference is the entity-id of an entity, as an association link is written.
+func staReference(e staEntity) staEntity { return staEntity{{"@id", e.attribute("@id")}} }
+
+// staRead answers a resource path: the service document, an entity set, an entity, the entities a
+// relation leads to, 204 when it leads to at most one and there is none, their
+// references ($ref), or an attribute of an entity, 204 when it has no value, in
+// JSON or by its raw value ($value). A system query option is refused, since this
+// tier evaluates none: an answer that ignored a $filter would not be the one asked.
+func staRead(w http.ResponseWriter, r *http.Request) {
+	for k := range r.URL.Query() {
+		if strings.HasPrefix(k, "$") {
+			httpErr(w, 501, "the query option "+k+" is not implemented")
+			return
+		}
+	}
+	nothing := func() { httpErr(w, 404, "no such resource: "+r.PathValue("path")) }
+	path := staSplit(r.PathValue("path"))
+	if len(path) == 0 {
+		staServiceDocument(w, r)
 		return
 	}
-	if !keyed {
-		staWriteSet(w, r, staSets[set], sel)
+	t, err := staResolve(r.Context(), path)
+	if none := errStaNothing(""); errors.As(err, &none) {
+		httpErr(w, 404, err.Error())
 		return
-	}
-	e, err := staOne(r.Context(), staSets[set], sel)
-	switch {
-	case err != nil:
+	} else if err != nil {
 		httpErr(w, errStatus(err, 500), err.Error())
-	case e == nil:
-		httpErr(w, 404, "no such entity: "+r.PathValue("entities"))
+		return
+	}
+	as, context := staWhole, staContext(t.set)
+	if !t.many {
+		context += "/$entity"
+	}
+	// A reference is that of a relation, so it follows one
+	if len(t.rest) == 1 && t.rest[0] == "$ref" && len(path) > 2 {
+		as, t.rest, context = staReference, nil, staContext("$ref")
+		if t.many {
+			context = staContext("Collection($ref)")
+		}
+	}
+	switch {
+	case t.many && len(t.rest) == 0:
+		staWriteSet(w, r, t.source, t.sel, context, as)
+	case t.many:
+		nothing()
+	case len(t.rest) == 0 && t.one == nil:
+		w.WriteHeader(204)
+	case len(t.rest) == 0:
+		writeJSON(w, 200, staWithin(context, as(t.one)))
 	default:
-		writeJSON(w, 200, e)
+		staReadAttribute(w, t, nothing)
 	}
 }
 
-// staRelated answers the entities a navigation attribute of an entity leads to
-// (clauses 9.6.8 and 9.6.9): the related set, or the one related entity, 204 when
-// there is none, as OData answers a relation that is null.
-func staRelated(w http.ResponseWriter, r *http.Request) {
-	set, sel, keyed, ok := staAddress(w, r)
-	if !ok {
-		return
-	}
-	var rel *staRelation
-	for i, x := range staRelationsOf(set) {
-		if keyed && x.name == r.PathValue("relation") {
-			rel = &staRelationsOf(set)[i]
+// staReadAttribute answers an attribute of an entity (clauses 9.6.6 and 9.6.7).
+func staReadAttribute(w http.ResponseWriter, t staTarget, nothing func()) {
+	edm := ""
+	for _, e := range staModel {
+		for _, a := range e.attributes {
+			if e.set == t.set && a.name == t.rest[0] {
+				edm = staEdmType(a)
+			}
 		}
 	}
-	if rel == nil {
-		httpErr(w, 404, "no such relation: "+r.PathValue("relation"))
+	raw := len(t.rest) == 2 && t.rest[1] == "$value"
+	if edm == "" || len(t.rest) > 1 && !raw {
+		nothing()
 		return
 	}
-	base, err := staOne(r.Context(), staSets[set], sel)
-	if err != nil {
-		httpErr(w, errStatus(err, 500), err.Error())
-		return
-	}
-	if base == nil {
-		httpErr(w, 404, "no such entity: "+r.PathValue("entities"))
-		return
-	}
-	target := staSets[rel.target]
-	if related := staRelate[set+"/"+rel.name]; related != nil {
-		sel = related(sel)
-	} else {
-		target = staSet{read: staReadNone}
-	}
-	if rel.many {
-		staWriteSet(w, r, target, sel)
-		return
-	}
-	e, err := staOne(r.Context(), target, sel)
-	switch {
-	case err != nil:
-		httpErr(w, errStatus(err, 500), err.Error())
-	case e == nil:
+	value := t.one.attribute(t.rest[0])
+	if value == nil {
 		w.WriteHeader(204)
-	default:
-		writeJSON(w, 200, e)
+		return
 	}
+	if !raw {
+		writeJSON(w, 200, staEntity{{"@context", staContext(edm)}, {"value", value}})
+		return
+	}
+	if text, ok := value.(string); ok {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(text))
+		return
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		httpErr(w, 500, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(b)
 }

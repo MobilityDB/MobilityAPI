@@ -63,7 +63,7 @@ func TestLiveSensorThingsPages(t *testing.T) {
 				t.Errorf("%s?$skip=1 in pages of %d holds %d entities of %d", path, size, len(got), len(whole))
 			}
 		}
-		// A $top over the largest page is discarded, so its answer is paged
+		// A $top over the largest page is answered in pages of the largest
 		maxLimit = 2
 		if got := staWalk(t, mux, path+"?$top=3", 2); !reflect.DeepEqual(got, whole) {
 			t.Errorf("%s?$top=3 over a largest page of 2 holds %d entities, not %d", path, len(got), len(whole))
@@ -73,7 +73,7 @@ func TestLiveSensorThingsPages(t *testing.T) {
 			var page staPageDoc
 			staGet(t, mux, path+"?$count=true&$top=2&$skip="+itoa(skip), &page)
 			from, to := min(skip, len(whole)), min(skip+2, len(whole))
-			if staIDs(page.Value) != staIDs(whole[from:to]) || page.Next != "" || page.Count == nil || *page.Count != len(whole) {
+			if staIDs(page.Value) != staIDs(whole[from:to]) || (page.Next != "") != (to < len(whole)) || page.Count == nil || *page.Count != len(whole) {
 				t.Errorf("%s from %d holds %s, count %v, next %q; the set holds %s there, %d in all",
 					path, skip, staIDs(page.Value), page.Count, page.Next, staIDs(whole[from:to]), len(whole))
 			}
@@ -94,8 +94,8 @@ func TestLiveSensorThingsSelection(t *testing.T) {
 		{thing + "?$select=name", `{"@context":"/v2.0/$metadata#Things/$entity","@id":"/v2.0/Things('conformance:1')","name":"Alpha"}`},
 		{thing + "?$select=id,properties/mmsi&$format=json;metadata=none", `{"id":"conformance:1","properties":{"mmsi":219000001}}`},
 		{thing + "?$select=Datastreams,properties/absent", `{"@context":"/v2.0/$metadata#Things/$entity","@id":"/v2.0/Things('conformance:1')","Datastreams@navigationLink":"/v2.0/Things('conformance:1')/Datastreams"}`},
-		{"Things?$select=name&$top=1&$format=application/json;metadata=minimal", `{"@context":"/v2.0/$metadata#Things","value":[{"name":"Alpha"}]}`},
-		{"Things?$select=name&$top=1&$count=false&$format=application/json;metadata=none", `{"value":[{"name":"Alpha"}]}`},
+		{"Things?$select=name&$top=1&$format=application/json;metadata=minimal", `{"@context":"/v2.0/$metadata#Things","value":[{"name":"Alpha"}],"@nextLink":"/v2.0/Things?$select=name\u0026$top=1\u0026$format=application%2Fjson%3Bmetadata%3Dminimal\u0026$skiptoken=conformance%3A1"}`},
+		{"Things?$select=name&$top=1&$count=false&$format=application/json;metadata=none", `{"value":[{"name":"Alpha"}],"@nextLink":"/v2.0/Things?$select=name\u0026$top=1\u0026$count=false\u0026$format=application%2Fjson%3Bmetadata%3Dnone\u0026$skiptoken=conformance%3A1"}`},
 	} {
 		rec := atsDo(t, mux, "GET", staRoot+c.query, "")
 		if got := strings.NewReplacer(" ", "", "\n", "").Replace(rec.Body.String()); rec.Code != 200 || got != c.want {

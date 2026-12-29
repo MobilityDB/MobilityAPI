@@ -1,0 +1,24 @@
+{
+  "value": [
+    {
+      "@id": "/v2.0/Observations('conformance:1:anchored:20260101T080000Z')",
+      "id": "conformance:1:anchored:20260101T080000Z",
+      "phenomenonTime": {
+        "start": "2026-01-01T08:00:00+00:00"
+      },
+      "result": false,
+      "Datastream@navigationLink": "/v2.0/Observations('conformance:1:anchored:20260101T080000Z')/Datastream",
+      "ProximateFeatureOfInterest@navigationLink": "/v2.0/Observations('conformance:1:anchored:20260101T080000Z')/ProximateFeatureOfInterest"
+    },
+    {
+      "@id": "/v2.0/Observations('conformance:1:anchored:20260101T084500Z')",
+      "id": "conformance:1:anchored:20260101T084500Z",
+      "phenomenonTime": {
+        "start": "2026-01-01T08:45:00+00:00"
+      },
+      "result": true,
+      "Datastream@navigationLink": "/v2.0/Observations('conformance:1:anchored:20260101T084500Z')/Datastream",
+      "ProximateFeatureOfInterest@navigationLink": "/v2.0/Observations('conformance:1:anchored:20260101T084500Z')/ProximateFeatureOfInterest"
+    }
+  ]
+}

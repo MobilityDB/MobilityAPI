@@ -39,3 +39,10 @@ differs between two regenerations of an unchanged service.
 | [`temporal-geometry-acceleration.json`](temporal-geometry-acceleration.json) | 501 | `GET /collections/conformance/items/1/tgsequence/1/acceleration` | the acceleration along a temporal primitive geometry |
 | [`temporal-properties.json`](temporal-properties.json) | 200 | `GET /collections/conformance/items/1/tproperties` | a TemporalProperties document |
 | [`temporal-property.json`](temporal-property.json) | 200 | `GET /collections/conformance/items/1/tproperties/anchored` | a TemporalProperty document |
+| [`sensorthings-thing.json`](sensorthings-thing.json) | 200 | `GET /v2.0/Things('conformance:1')` | a Thing entity |
+| [`sensorthings-locations.json`](sensorthings-locations.json) | 200 | `GET /v2.0/Things('conformance:1')/Locations` | the Locations of a Thing |
+| [`sensorthings-historical-locations.json`](sensorthings-historical-locations.json) | 200 | `GET /v2.0/Things('conformance:1')/HistoricalLocations` | the HistoricalLocations of a Thing |
+| [`sensorthings-datastream.json`](sensorthings-datastream.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')` | a Datastream entity |
+| [`sensorthings-sensor.json`](sensorthings-sensor.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/Sensor` | the Sensor of a Datastream |
+| [`sensorthings-observed-property.json`](sensorthings-observed-property.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/ObservedProperty` | the ObservedProperty of a Datastream |
+| [`sensorthings-observations.json`](sensorthings-observations.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/Observations` | the Observations of a Datastream |

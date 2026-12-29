@@ -272,6 +272,10 @@ func routeTable() []route {
 		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/stream", streamQuery, extension},
 		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/ws", websocketQuery, extension},
 		{"DELETE", "/collections/{cid}/tgsequence/queries/{qid}", deleteQuery, extension},
+		// OGC SensorThings API: an entity set, or an entity of it by its key, and
+		// the entities each is related to.
+		{"GET", "/v2.0/{entities}", staEntities, confSTADataModel},
+		{"GET", "/v2.0/{entities}/{relation}", staRelated, confSTADataModel},
 	}
 	// OGC API - EDR: the queries of a collection (#edrCollectionQuery), the
 	// instances of a raster collection, one per period, and the queries of each.
@@ -407,8 +411,9 @@ func landing(w http.ResponseWriter, r *http.Request) {
 }
 
 // conformance writes the conformance declaration, beside #landing: the classes
-// of OGC API - Moving Features and Common the tier implements, and the
-// #coverageConformance classes of OGC API - Coverages its raster collections do.
+// of OGC API - Moving Features and Common the tier implements, the
+// #coverageConformance classes of OGC API - Coverages its raster collections do,
+// and the data model of OGC SensorThings API.
 //
 // Each class is named as its standard publishes it. OGC API - Common - Part 2
 // and the Coverages draft publish their identifiers under https:// in their
@@ -426,7 +431,7 @@ func conformsTo() []string {
 		confMFCommon, confMFCollection, confMovingFeatures, confCommonCore, confCommonLanding,
 		confCommonCollections,
 	}, append(coverageConformance, edrConformance, edrCollectionsConformance, edrQueriesConformance,
-		edrCovJSONConformance)...)
+		edrCovJSONConformance, confSTADataModel)...)
 	var out []string
 	for _, c := range classes {
 		out = append(out, c)
@@ -1862,6 +1867,8 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			"/collections/{cid}/tgsequence/queries/{qid}/ws":     get("The positions of the moving features of a collection, each with the identifier of its feature, over a WebSocket (see api/streaming-asyncapi.yaml)"),
 			"/collections/{cid}/export":                          get("Bulk lakehouse export: NDJSON, or ?format=parquet (WKB + bbox/time sidecar)"),
 			"/collections/{cid}/coverage":                        get("OGC API - Coverages: the raster of one period of a raster collection, subset by bbox, datetime, subset and properties, as GeoTIFF or CoverageJSON"),
+			"/v2.0/{entities}":                                   get("OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), or one entity of it by its key, as Things('ships:1')"),
+			"/v2.0/{entities}/{relation}":                        get("OGC SensorThings API: the entities a navigation attribute of an entity leads to, as Things('ships:1')/HistoricalLocations"),
 			"/collections/{cid}/schema":                          get("OGC API - Coverages: the fields of a raster collection, one per band"),
 			"/collections/{cid}/bulk":                            map[string]any{"post": op("Bulk ingest (extension): a batch of (vehicleId, position, time) observations as GeoJSON Points or GeoParquet, optionally gzip/deflate/br/zstd-compressed; each is appended as one instant")},
 		},

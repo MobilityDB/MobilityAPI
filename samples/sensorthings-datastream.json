@@ -1,0 +1,18 @@
+{
+  "@id": "/v2.0/Datastreams('conformance:1:anchored')",
+  "id": "conformance:1:anchored",
+  "name": "anchored",
+  "description": "Whether the vessel is at anchor",
+  "resultType": {
+    "type": "Boolean",
+    "label": "anchored",
+    "definition": "/v2.0/ObservedProperties('conformance:anchored')"
+  },
+  "Thing@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Thing",
+  "Sensor@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Sensor",
+  "ObservedProperty@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/ObservedProperty",
+  "Observations@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Observations",
+  "ProximateFeatureOfInterest@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/ProximateFeatureOfInterest",
+  "UltimateFeaturesOfInterest@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/UltimateFeaturesOfInterest"
+}
+

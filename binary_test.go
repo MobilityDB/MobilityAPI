@@ -1,8 +1,8 @@
 package main
 
 // The binary response (binary.go): a request naming application/octet-stream
-// ahead of JSON receives the value asBinary writes, and the bytes read back by
-// <type>FromBinary are the value the MF-JSON document states.
+// ahead of JSON receives the value in the binary format, and the bytes read back
+// by <type>FromBinary are the value the MF-JSON document states, its crs included.
 
 import (
 	"context"
@@ -94,16 +94,11 @@ func TestLiveBinaryOfEveryGeometryType(t *testing.T) {
 			path := items + "/" + fid + "/tgsequence"
 			rec = atsDoAccept(t, mux, path, binaryMedia)
 			binaryOK(t, path, rec)
-			tbl, srid, ok := collectionMeta(context.Background(), cid)
+			tbl, _, ok := collectionMeta(context.Background(), cid)
 			if !ok {
 				t.Fatalf("no table for collection %s", cid)
 			}
-			// The binary format states no SRID, so the value takes the
-			// collection's where its type carries one.
 			read := g.typ + "FromBinary($1)"
-			if typeHas(g.typ, "setSRID") {
-				read = "setSRID(" + read + ", " + itoa(srid) + ")"
-			}
 			id, _ := strconv.Atoi(fid)
 			sameValue(t, read, rec.Body.Bytes(), "SELECT asMFJSON(trip) FROM "+ident(tbl)+" WHERE id=$1", id)
 			rec = atsDoAccept(t, mux, path, "application/json, "+binaryMedia)

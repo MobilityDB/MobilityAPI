@@ -1178,6 +1178,16 @@ func tPropType(t string) (tType, bool) {
 	return tt, ok
 }
 
+// stored is the token mf_tproperty keeps a type by: its OGC name, or its MEOS name
+// where the OGC name resolves to another type, as TInteger does to tint for a
+// tbigint. #tPropType answers the type itself for it, and so its column.
+func (tt tType) stored() string {
+	if owner, ok := tPropType(tt.ogc); ok && owner.cast == tt.cast {
+		return tt.ogc
+	}
+	return tt.cast
+}
+
 // ogcCanonical names the type an OGC token resolves to where several carry it.
 // Part 1's TInteger is a 32-bit integer, so it names tint; tbigint is the wider
 // type MobilityDB adds over the same token, and a request naming TInteger asks
@@ -1699,6 +1709,9 @@ func listTProperties(w http.ResponseWriter, r *http.Request) {
 			var name, ptype, uom, desc string
 			if err := rows.Scan(&name, &ptype, &uom, &desc); err != nil {
 				break
+			}
+			if tt, ok := tPropType(ptype); ok {
+				ptype = tt.ogc
 			}
 			entry := map[string]any{"name": name, "type": ptype, "description": desc,
 				"links": []map[string]string{{"rel": "self", "href": base + "/" + name}}}
@@ -2334,7 +2347,7 @@ func postTProperties(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, e := tx.Exec(r.Context(),
 			"INSERT INTO mf_tproperty (cid,fid,name,ptype,uom,description,"+tt.col+") VALUES ($1,$2,$3,$4,$5,$6,"+tt.cast+"FromMFJSON($7))",
-			cid, fid, name, tt.ogc, uom, strOf(p["description"]), mfjson); e != nil {
+			cid, fid, name, tt.stored(), uom, strOf(p["description"]), mfjson); e != nil {
 			if strings.Contains(e.Error(), "duplicate key") {
 				httpErr(w, 409, "temporal property already exists: "+name)
 				return

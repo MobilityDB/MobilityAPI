@@ -15,10 +15,10 @@ import (
 
 // mergePositions orders the positions of every feature by timestamp, those of
 // one instant by feature identifier, each tagged with its feature and keeping
-// its sequence.
+// its sequence, its watermark the time the merged stream has reached.
 func TestMergePositions(t *testing.T) {
 	pos := func(ts string, x float64, seq int) Event {
-		return Event{"datetime": ts, "coordinates": []any{x, 0.0}, "sequence": seq}
+		return Event{"datetime": ts, "coordinates": []any{x, 0.0}, "sequence": seq, "watermark": ts}
 	}
 	got := mergePositions([]featurePositions{
 		{2, []Event{pos("2026-01-01T08:00:00Z", 20, 1), pos("2026-01-01T08:20:00Z", 21, 2)}},
@@ -35,7 +35,8 @@ func TestMergePositions(t *testing.T) {
 	}
 	for i, w := range want {
 		c, _ := got[i]["coordinates"].([]any)
-		if got[i]["id"] != w.id || len(c) != 2 || c[0] != w.x || got[i]["sequence"] != w.seq {
+		if got[i]["id"] != w.id || len(c) != 2 || c[0] != w.x || got[i]["sequence"] != w.seq ||
+			got[i]["watermark"] != got[i]["datetime"] {
 			t.Errorf("position %d = %v, want feature %d at x %v in sequence %d", i, got[i], w.id, w.x, w.seq)
 		}
 	}

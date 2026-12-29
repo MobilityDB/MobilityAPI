@@ -311,7 +311,8 @@ func TestMeosTumblingWindow(t *testing.T) {
 // A replay starts again from its first record: each pass answers the windows of
 // the first one, the last of a pass among them, and they are those of a geometry
 // query over the same times (#geometryWindows). The times are before 1970 and
-// after it, as a window starts at a multiple of its span on both sides.
+// after it, as a window starts at a multiple of its span on both sides. The
+// watermark of a window is the time of the record that closes it.
 func TestMeosWindowsOfEachPass(t *testing.T) {
 	for _, base := range []string{"2026-01-01T00:00:0%dZ", "1969-12-31T23:59:3%dZ"} {
 		var insts []Instant
@@ -350,6 +351,9 @@ func TestMeosWindowsOfEachPass(t *testing.T) {
 								count++
 							}
 						}
+						if want := rfc3339(pgTimeRFC3339(windowWatermark(times, win))); ev["watermark"] != want {
+							t.Errorf("result %d has the watermark %v, want %s", i, ev["watermark"], want)
+						}
 						if start.UTC().Format(time.RFC3339Nano) != pgTimeRFC3339(win.lo) ||
 							end.UTC().Format(time.RFC3339Nano) != pgTimeRFC3339(win.hi) || ev["count"] != count {
 							t.Errorf("result %d = [%v, %v] count %v, want [%s, %s] count %d", i, ev["windowStart"],
@@ -362,4 +366,10 @@ func TestMeosWindowsOfEachPass(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The in-process engine answers the watermarks of the bridge jobs.
+func TestMeosWatermark(t *testing.T) {
+	e, _ := defaultStreamEngine()
+	checkWatermarks(t, e)
 }

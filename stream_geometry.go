@@ -84,6 +84,7 @@ func answeredAggregations(m map[string]string) string {
 // MovingPoint MF-JSON document, handling both the flat form and a sequence set.
 // Each position carries the number of its sequence, from 1, so a client draws
 // no path across the gap between two sequences; the flat form is sequence 1.
+// The positions are in time order, so the watermark of each is its own time.
 func parsePositionsMFJSON(b []byte) ([]Event, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -99,7 +100,7 @@ func parsePositionsMFJSON(b []byte) ([]Event, error) {
 		}
 		for i := 0; i < n; i++ {
 			ts, _ := dts[i].(string)
-			out = append(out, Event{"datetime": ts, "coordinates": coords[i], "sequence": seq})
+			out = append(out, Event{"datetime": ts, "coordinates": coords[i], "sequence": seq, "watermark": ts})
 		}
 	}
 	if seqs, ok := doc["sequences"].([]any); ok {

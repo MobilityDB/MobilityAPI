@@ -2,9 +2,10 @@
 
 `MfStreamKafkaBridgeJob.java` is the Kafka-engine adapter the MobilityAPI
 `kafkaEngine` spawns. It is a Kafka Streams topology
-(`stream → mapValues(lift) → to`) that reads one float per line from stdin,
-applies a lifted MEOS operation through JMEOS `GeneratedFunctions`, and writes the
-transformed float per line to stdout. Arguments: `<op> [arg]`.
+(`stream → mapValues(lift) → processValues(stream time) → to`) that reads one float
+and its event time per line from stdin, applies a lifted MEOS operation through
+JMEOS `GeneratedFunctions`, and writes the transformed float and the stream time per
+line to stdout. Arguments: `<op> [arg]`.
 
 The topology runs broker-free through `TopologyTestDriver` (in-process,
 parallelism 1, ordered) — the same execution the BerlinMOD Kafka Streams parity
@@ -51,9 +52,11 @@ FFI the JMEOS jar uses.
 ## Engine contract
 
 The `kafkaEngine` and the job communicate by the same line protocol as the Flink
-engine: one input float per line in, one transformed float per line out, in order
-(the topology runs at parallelism 1). The tier pairs each output with its source
-instant's timestamp. The same tutorial drives the Flink and Kafka engines by
+engine: a value and its event time in, the transformed value and the watermark out,
+in order (the topology runs at parallelism 1). The watermark is the stream time of
+Kafka Streams, the greatest event time read. Kafka Streams refuses a negative
+timestamp, so the job counts event times from 0001-01-01. The tier pairs each output
+with its source instant's timestamp. The same tutorial drives the Flink and Kafka engines by
 switching `MFAPI_STREAM_ENGINE`; both serve the identical lifted-operation set
 (`ln, exp, log10, ceil, floor, abs, degrees, radians, sin, cos, tan, add, sub,
 mul, div`) and delegate windowed aggregation to the in-process engine.

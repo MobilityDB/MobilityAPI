@@ -703,6 +703,7 @@
       "getTimestamp",
       "getValue",
       "instants",
+      "interp",
       "setSRID",
       "startValue",
       "timestamps",

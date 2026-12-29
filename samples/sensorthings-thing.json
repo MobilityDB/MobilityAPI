@@ -7,6 +7,7 @@
     "mmsi": 219000001,
     "name": "Alpha"
   },
+  "interpolation": "Linear",
   "Locations@navigationLink": "/v2.0/Things('conformance:1')/Locations",
   "HistoricalLocations@navigationLink": "/v2.0/Things('conformance:1')/HistoricalLocations",
   "Datastreams@navigationLink": "/v2.0/Things('conformance:1')/Datastreams"

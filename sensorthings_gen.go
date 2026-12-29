@@ -2,9 +2,9 @@
 
 package main
 
-// staModel is the entity types of the data model of SensorThings API 2.0, with
+// staTables is the entity types of the data model of SensorThings API 2.0, with
 // the attributes and the relations the tables of clause 8 state, in their order.
-var staModel = []staEntityType{
+var staTables = []staEntityType{
 	{set: "Things", name: "Thing",
 		attributes: []staAttribute{
 			{name: "id", typ: "ANY", required: true},

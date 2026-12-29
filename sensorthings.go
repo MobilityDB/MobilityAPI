@@ -86,8 +86,7 @@ type staSel struct {
 type staEmit func(staEntity) error
 
 // staEntityType is an entity type of the data model: the entity set that holds
-// its entities, its attributes and its relations. #staModel states them all as
-// tools/stamodel reads them from the standard.
+// its entities, its attributes and its relations. #staModel states them all.
 type staEntityType struct {
 	set, name  string
 	attributes []staAttribute
@@ -95,10 +94,41 @@ type staEntityType struct {
 }
 
 // staAttribute is an attribute of an entity type, its data type as the standard
-// names it, and whether every entity has it.
+// names it, and whether every entity has it. One the standard does not state
+// says what it means.
 type staAttribute struct {
 	name, typ string
 	required  bool
+	meaning   string
+}
+
+// staModel is the data model the service serves: the tables of the standard, as
+// tools/stamodel reads them (#staTables), and the attribute the service adds to
+// them. OGC 23-019 does not say what holds between two HistoricalLocations of a
+// Thing or two Observations of a Datastream, so each states the interpolation of
+// the temporal value it is read from, by the names of OGC Moving Features.
+var staModel = func() []staEntityType {
+	between := map[string]string{
+		"Things":      "What holds between two HistoricalLocations of the Thing",
+		"Datastreams": "What holds between two Observations of the Datastream",
+	}
+	model := append([]staEntityType(nil), staTables...)
+	for i, e := range model {
+		if meaning := between[e.set]; meaning != "" {
+			model[i].attributes = append(append([]staAttribute(nil), e.attributes...),
+				staAttribute{name: "interpolation", typ: "String", meaning: meaning +
+					": nothing (Discrete), the value of the earlier (Step) or a value linear in time (Linear), " +
+					"as OGC Moving Features defines them; Discrete when absent"})
+		}
+	}
+	return model
+}()
+
+// staInterpolation is the SQL of the interpolation of a temporal value by its OGC
+// name, those #mdbInterp reads: Discrete for a value that states none, such as one
+// of a single instant.
+func staInterpolation(value string) string {
+	return "CASE WHEN interp(" + value + ") IN ('Step', 'Linear') THEN interp(" + value + ") ELSE 'Discrete' END"
 }
 
 // staRelation is a navigation attribute of an entity type: the entity set it

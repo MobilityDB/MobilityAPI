@@ -707,7 +707,8 @@ func staPageOf(set staSet, o staOptions) (page staPage, served bool, err error) 
 
 // staNextLink is the URL of the page of a set after an entity: the options the
 // request states, with the identifier of that entity in the place of $skip, which
-// has already counted. Under an order it is the position of the next entity.
+// has already counted. Under an order it is the position of the next entity. A space
+// is written %20, which reads the same over MQTT, where a plus sign is one.
 func staNextLink(path string, o staOptions, page staPage, size int, last string) string {
 	if o.ordered() {
 		last = itoa(page.skip + size)
@@ -716,7 +717,7 @@ func staNextLink(path string, o staOptions, page staPage, size int, last string)
 	for _, pair := range o.stated {
 		name, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
 		if name != "$skip" && name != "$skiptoken" {
-			kept = append(kept, name+"="+url.QueryEscape(value))
+			kept = append(kept, name+"="+strings.ReplaceAll(url.QueryEscape(value), "+", "%20"))
 		}
 	}
 	return path + "?" + strings.Join(append(kept, "$skiptoken="+url.QueryEscape(last)), "&")
@@ -938,6 +939,9 @@ func staRead(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 400, err.Error())
 		return
+	}
+	if o.metadata == "" && r.Context().Value(staBare{}) != nil {
+		o.metadata = "none"
 	}
 	as, context := o.project, staContext(t.set)
 	if !t.many {

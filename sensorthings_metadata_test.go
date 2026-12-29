@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -41,5 +42,34 @@ func TestSensorThingsMetadata(t *testing.T) {
 				t.Errorf("%s/%s is written %v, bound to %v", e.name, r.name, p, bindings[r.name])
 			}
 		}
+	}
+}
+
+// The service adds one optional attribute to two entity types of the standard and
+// changes nothing else of them, and the metadata document says what it means, as
+// #TestSensorThingsMetadata holds it to say the type of every attribute.
+func TestSensorThingsExtension(t *testing.T) {
+	doc := staMetadata()
+	schema := doc[staNamespace].(map[string]any)
+	added := []string{}
+	for i, e := range staModel {
+		standard := staTables[i]
+		n := len(standard.attributes)
+		if e.name != standard.name || !reflect.DeepEqual(e.attributes[:n], standard.attributes) || !reflect.DeepEqual(e.relations, standard.relations) {
+			t.Errorf("%s is not the entity type of the standard", e.name)
+		}
+		for _, a := range e.attributes[n:] {
+			added = append(added, e.name+"/"+a.name)
+			stated := schema[e.name].(map[string]any)[a.name].(map[string]any)
+			if about, _ := stated["@Core.Description"].(string); a.required || !strings.Contains(about, "Discrete when absent") {
+				t.Errorf("%s/%s is written %v", e.name, a.name, stated)
+			}
+		}
+	}
+	if got := strings.Join(added, " "); got != "Thing/interpolation Datastream/interpolation" {
+		t.Errorf("the service adds %s", got)
+	}
+	if doc["$Reference"].(map[string]any)[staCoreVocabulary] == nil {
+		t.Errorf("the document does not include the vocabulary of its annotations: %v", doc["$Reference"])
 	}
 }

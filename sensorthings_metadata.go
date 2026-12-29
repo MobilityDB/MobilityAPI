@@ -16,6 +16,10 @@ const (
 	staContainer = "SensorThingsV2"
 )
 
+// staCoreVocabulary is where OASIS publishes the OData vocabulary whose term
+// Description states the meaning of an attribute the standard does not have.
+const staCoreVocabulary = "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Core.V1.json"
+
 // staEdmTypes are the OData types of the data types the tables of the model name:
 // those of Table 24 and the complex types of clause 9.3.
 var staEdmTypes = map[string]string{
@@ -69,6 +73,9 @@ func staMetadata() map[string]any {
 			if !a.required {
 				p["$Nullable"] = true
 			}
+			if a.meaning != "" {
+				p["@Core.Description"] = a.meaning
+			}
 			typ[a.name] = p
 		}
 		bindings := map[string]any{}
@@ -88,6 +95,8 @@ func staMetadata() map[string]any {
 	}
 	schema[staContainer] = container
 	return map[string]any{"$Version": "4.01", "$EntityContainer": staNamespace + "." + staContainer,
+		"$Reference": map[string]any{staCoreVocabulary: map[string]any{"$Include": []map[string]string{
+			{"$Namespace": "Org.OData.Core.V1", "$Alias": "Core"}}}},
 		staNamespace: schema}
 }
 

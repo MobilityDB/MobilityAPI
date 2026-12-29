@@ -9,6 +9,7 @@
     "label": "anchored",
     "definition": "/v2.0/ObservedProperties('conformance:anchored')"
   },
+  "interpolation": "Step",
   "Thing@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Thing",
   "Sensor@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Sensor",
   "ObservedProperty@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/ObservedProperty",

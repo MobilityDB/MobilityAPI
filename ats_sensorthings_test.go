@@ -515,3 +515,66 @@ func TestLiveSensorThingsOfEveryGeometryType(t *testing.T) {
 		}
 	}
 }
+
+// A Thing and a Datastream state the interpolation of the value they are read
+// from, Discrete when it states none; it is read, filtered and ordered as any
+// attribute is. The values are stored as #TestLiveSensorThingsValues stores them.
+func TestLiveSensorThingsInterpolation(t *testing.T) {
+	mux, done := atsLiveMux(t)
+	defer done()
+	const cid = "sta_interp"
+	atsDo(t, mux, "DELETE", "/collections/"+cid, "")
+	defer atsDo(t, mux, "DELETE", "/collections/"+cid, "")
+	if rec := atsDo(t, mux, "POST", "/collections", `{"id":"`+cid+`","crs":4326}`); rec.Code != 201 {
+		t.Fatalf("POST /collections = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if err := ensureTPropTable(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for i, c := range []struct{ trip, property, interpolation string }{
+		{"Point(1 1)@2026-01-01", "1@2026-01-01", "Discrete"},
+		{"{Point(1 1)@2026-01-01, Point(2 2)@2026-01-02}", "{1@2026-01-01, 2@2026-01-02}", "Discrete"},
+		{"Interp=Step;[Point(1 1)@2026-01-01, Point(2 2)@2026-01-02]", "Interp=Step;[1@2026-01-01, 2@2026-01-02]", "Step"},
+		{"[Point(1 1)@2026-01-01, Point(2 2)@2026-01-02]", "[1@2026-01-01, 2@2026-01-02]", "Linear"},
+		{"{[Point(1 1)@2026-01-01, Point(2 2)@2026-01-02], [Point(1 1)@2026-01-03]}", "{[1@2026-01-01, 2@2026-01-02], [1@2026-01-03]}", "Linear"},
+	} {
+		n := itoa(i + 1)
+		staExec(t, "INSERT INTO "+cid+" (id, trip) VALUES ("+n+", tgeompoint 'SRID=4326;"+c.trip+"')",
+			"INSERT INTO mf_tproperty (cid, fid, name, ptype, vfloat) VALUES ('"+cid+"', "+n+", 'p', 'TReal', tfloat '"+c.property+"')")
+		want[cid+":"+n], want[cid+":"+n+":p"] = c.interpolation, c.interpolation
+	}
+	staExec(t, "INSERT INTO mf_tproperty (cid, fid, name, ptype, vtext) VALUES ('"+cid+"', 1, 'q', 'TText', ttext '[a@2026-01-01, b@2026-01-02]')")
+	want[cid+":1:q"] = "Step"
+
+	for _, set := range []string{"Things", "Datastreams"} {
+		ours, kept := 0, map[string]int{}
+		for _, e := range staWalk(t, mux, staRoot+set+"?$orderby=interpolation", defaultLimit) {
+			id, link := e["id"].(string), e["@id"].(string)
+			if !strings.HasPrefix(id, cid+":") {
+				continue
+			}
+			ours++
+			kept[want[id]]++
+			if e["interpolation"] != want[id] {
+				t.Errorf("%s states the interpolation %v, not %s", id, e["interpolation"], want[id])
+			}
+			if rec := atsDo(t, mux, "GET", link+"/interpolation/$value", ""); rec.Code != 200 || rec.Body.String() != want[id] {
+				t.Errorf("%s/interpolation/$value = %d %s", link, rec.Code, rec.Body)
+			}
+		}
+		if ours < 5 {
+			t.Fatalf("%s holds %d of the entities stored", set, ours)
+		}
+		for name, n := range kept {
+			got := staWalk(t, mux, staRoot+set+"?$filter="+url.QueryEscape("startswith(id,'"+cid+":') and interpolation eq '"+name+"'"), defaultLimit)
+			if len(got) != n {
+				t.Errorf("%d of the %s are %s, and the filter keeps %s", n, set, name, staIDs(got))
+			}
+		}
+	}
+	// The other sets have no such attribute
+	if rec := atsDo(t, mux, "GET", staRoot+"Observations?$select=interpolation", ""); rec.Code != 400 {
+		t.Errorf("the interpolation of an Observation = %d", rec.Code)
+	}
+}

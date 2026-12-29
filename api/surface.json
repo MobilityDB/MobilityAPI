@@ -590,6 +590,9 @@
     "extension": true,
     "functions": [
       "asMFJSON",
+      "interp",
+      "numSequences",
+      "sequenceN",
       "transform",
       "tsample"
     ]
@@ -633,7 +636,9 @@
     "extension": true,
     "functions": [
       "asMFJSON",
-      "numInstants",
+      "interp",
+      "numSequences",
+      "sequenceN",
       "transform",
       "tsample"
     ]

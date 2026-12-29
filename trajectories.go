@@ -8,6 +8,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"io"
 	"math"
@@ -72,6 +73,55 @@ func parseTripSegments(b []byte) []tripSeg {
 	return out
 }
 
+// eachTrip reads the trip of every feature of a collection in WGS 84, as MF-JSON,
+// and hands each on with the identifier of the feature. With sample positive the
+// trip is sampled every sample seconds, one sequence at a time, each handed on
+// with its number from 1: tsample answers the instants of a whole trip as one
+// discrete value, which states no gap. The sequences are iterated here, as
+// #tgSequence iterates those of one feature, so the SQL stays portable.
+func eachTrip(ctx context.Context, tx Tx, cid string, sample int, take func(id, seq int, mfjson []byte)) error {
+	read := func(sql string, seq int, args ...any) (int, error) {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
+			return 0, err
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			var id int
+			var mf *string
+			if err := rows.Scan(&id, &mf); err != nil {
+				return n, err
+			}
+			n++
+			if mf != nil {
+				take(id, seq, []byte(*mf))
+			}
+		}
+		return n, rows.Err()
+	}
+	typ := collectionType(ctx, cid)
+	if sample <= 0 {
+		_, err := read("SELECT id, asMFJSON("+inWGS84(typ, "trip")+") FROM "+ident(cid)+
+			" WHERE trip IS NOT NULL ORDER BY id", 1)
+		return err
+	}
+	// A trip of instants alone has no sequences to number: it is sampled whole
+	const continuous = "interp(trip) IN ('Linear', 'Step')"
+	for seq := 1; ; seq++ {
+		one := "CASE WHEN " + continuous + " THEN sequenceN(trip, " + itoa(seq) + ") ELSE trip END"
+		held := "trip IS NOT NULL"
+		if seq > 1 {
+			held = "CASE WHEN " + continuous + " THEN numSequences(trip) ELSE 1 END >= " + itoa(seq)
+		}
+		n, err := read("SELECT id, asMFJSON("+inWGS84(typ, "tsample("+one+", $1 * INTERVAL '1' SECOND)")+") FROM "+
+			ident(cid)+" WHERE "+held+" ORDER BY id", seq, sample)
+		if err != nil || n == 0 {
+			return err
+		}
+	}
+}
+
 // trajectories serves every feature's trajectory for animated rendering: sampled
 // to ~sample seconds (default 180), in WGS84, as {trips, tmin, tmax}. Each trip
 // is one gap-free segment with parallel path/timestamps arrays, ready for a
@@ -101,16 +151,6 @@ func trajectories(w http.ResponseWriter, r *http.Request) {
 	tx.Exec(r.Context(), "SET LOCAL timezone = 'UTC'")
 	tx.Exec(r.Context(), "SET LOCAL datestyle = 'ISO, YMD'")
 
-	rows, err := tx.Query(r.Context(),
-		"SELECT id, asMFJSON("+inWGS84(collectionType(r.Context(), tbl), "tsample(trip, $1 * INTERVAL '1' SECOND)")+") "+
-			"FROM "+ident(tbl)+" WHERE numInstants(tsample(trip, $1 * INTERVAL '1' SECOND)) > 1 ORDER BY id",
-		sample)
-	if err != nil {
-		httpErr(w, 500, err.Error())
-		return
-	}
-	defer rows.Close()
-
 	type trip struct {
 		ID   int         `json:"id"`
 		Path [][]float64 `json:"path"`
@@ -119,13 +159,8 @@ func trajectories(w http.ResponseWriter, r *http.Request) {
 	trips := []trip{}
 	var tmin int64 = math.MaxInt64
 	var tmax int64 = math.MinInt64
-	for rows.Next() {
-		var id int
-		var mf *string
-		if rows.Scan(&id, &mf) != nil || mf == nil {
-			continue
-		}
-		for _, s := range parseTripSegments([]byte(*mf)) {
+	err = eachTrip(r.Context(), tx, tbl, sample, func(id, _ int, mfjson []byte) {
+		for _, s := range parseTripSegments(mfjson) {
 			if len(s.Path) < 2 {
 				continue
 			}
@@ -137,8 +172,8 @@ func trajectories(w http.ResponseWriter, r *http.Request) {
 				tmax = s.Time[len(s.Time)-1]
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
+	})
+	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}

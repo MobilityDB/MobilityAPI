@@ -61,15 +61,10 @@ func mergePositions(feats []featurePositions) []Event {
 }
 
 // collectionPositions reads the positions of every feature of the collection
-// in WGS 84, sampled every sample seconds when sample is positive, merged in
-// timestamp order (#mergePositions).
+// in WGS 84, sampled every sample seconds when sample is positive, each with the
+// number of its sequence in the trip (#eachTrip), merged in timestamp order
+// (#mergePositions).
 func collectionPositions(ctx context.Context, cid string, sample int) ([]Event, error) {
-	trip := "trip"
-	var args []any
-	if sample > 0 {
-		trip = "tsample(trip, $1 * INTERVAL '1' SECOND)"
-		args = append(args, sample)
-	}
 	// Pin UTC/ISO so asMFJSON writes RFC 3339 datetimes whatever the locale of
 	// the connection
 	tx, err := db.Begin(ctx)
@@ -79,27 +74,20 @@ func collectionPositions(ctx context.Context, cid string, sample int) ([]Event, 
 	defer tx.Rollback(ctx)
 	tx.Exec(ctx, "SET LOCAL timezone = 'UTC'")
 	tx.Exec(ctx, "SET LOCAL datestyle = 'ISO, YMD'")
-	rows, err := tx.Query(ctx, "SELECT id, asMFJSON("+inWGS84(collectionType(ctx, cid), trip)+") FROM "+
-		ident(cid)+" WHERE trip IS NOT NULL ORDER BY id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var feats []featurePositions
-	for rows.Next() {
-		var id int
-		var mf *string
-		if err := rows.Scan(&id, &mf); err != nil {
-			return nil, err
+	err = eachTrip(ctx, tx, cid, sample, func(id, seq int, mfjson []byte) {
+		ps, err := parsePositionsMFJSON(mfjson)
+		if err != nil {
+			return
 		}
-		if mf == nil {
-			continue
+		if sample > 0 {
+			for _, p := range ps {
+				p["sequence"] = seq
+			}
 		}
-		if ps, err := parsePositionsMFJSON([]byte(*mf)); err == nil {
-			feats = append(feats, featurePositions{id, ps})
-		}
-	}
-	if err := rows.Err(); err != nil {
+		feats = append(feats, featurePositions{id, ps})
+	})
+	if err != nil {
 		return nil, err
 	}
 	out := mergePositions(feats)

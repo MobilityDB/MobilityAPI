@@ -1450,7 +1450,7 @@ func tgSequence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wantsBinary(r) {
-		writeBinary(w, r, expr, "FROM "+ident(tbl)+" WHERE id=$1", args)
+		writeBinary(w, r, binaryOf(collectionType(r.Context(), tbl), expr), "FROM "+ident(tbl)+" WHERE id=$1", args)
 		return
 	}
 	// The tgeompoint is a sequence set; each member sequence is one OGC temporal
@@ -1611,7 +1611,7 @@ func getTProperty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wantsBinary(r) {
-		writeBinary(w, r, expr, "FROM mf_tproperty WHERE cid=$1 AND fid=$2 AND name=$3", args)
+		writeBinary(w, r, "asBinary("+expr+")", "FROM mf_tproperty WHERE cid=$1 AND fid=$2 AND name=$3", args)
 		return
 	}
 	sql := "SELECT asMFJSON(" + expr + ") FROM mf_tproperty WHERE cid=$1 AND fid=$2 AND name=$3"
@@ -1647,7 +1647,7 @@ func writeTemporalProperty(w http.ResponseWriter, r *http.Request, tbl, name str
 		return
 	}
 	if wantsBinary(r) {
-		writeBinary(w, r, expr, "FROM "+ident(tbl)+" WHERE id=$1", args)
+		writeBinary(w, r, "asBinary("+expr+")", "FROM "+ident(tbl)+" WHERE id=$1", args)
 		return
 	}
 	sql := "SELECT asMFJSON(" + expr + ") FROM " + ident(tbl) + " WHERE id=$1"
@@ -1749,7 +1749,7 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	get := func(summary string) map[string]any { return map[string]any{"get": op(summary)} }
 	// valueOp is #op for an operation answering one temporal value, which a
-	// request naming the binary media type receives as asBinary writes it
+	// request naming the binary media type receives as #writeBinary writes it
 	// (#wantsBinary) in place of its JSON document.
 	valueOp := func(summary string) map[string]any {
 		return map[string]any{"summary": summary, "responses": map[string]any{"200": map[string]any{

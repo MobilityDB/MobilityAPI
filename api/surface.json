@@ -350,6 +350,7 @@
     "conformanceClass": "http://www.opengis.net/spec/ogcapi-movingfeatures-1/1.0/conf/movingfeatures",
     "functions": [
       "asBinary",
+      "asEWKB",
       "asMFJSON",
       "atTime",
       "numSequences",

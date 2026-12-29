@@ -122,7 +122,7 @@ type serialization struct {
 // collection of that type can answer, so the generator records it per type, and
 // trip_functions_test.go holds this list to the functions the tier's SQL calls.
 var featureFunctions = []string{
-	"appendInstant", "asBinary", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength",
+	"appendInstant", "asBinary", "asEWKB", "asHexWKB", "asMFJSON", "atTime", "cumulativeLength",
 	"deleteTime", "eDwithin", "eIntersects", "eOverlaps", "endInstant", "extent", "getTime", "getTimestamp",
 	"getValue", "instants", "interp", "merge", "numInstants", "numSequences", "rasterTileValue", "rasterValue", "sequenceN", "setSRID",
 	"speed", "startValue", "stboxX", "tgeogpoint", "timeSpan", "timestamps", "trajectory", "transform", "tsample",

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,63 @@ func TestLiveCollectionPositionsSampled(t *testing.T) {
 		if got := eventAt(ev); got != want[i] {
 			t.Errorf("event %d = %s, want %s", i, got, want[i])
 		}
+	}
+}
+
+// Sampled, a trip keeps the numbers of its sequences and the gap between them, in
+// the stream and in the trajectories, a trip that stands still keeps its samples,
+// and a trip of instants alone is sampled whole.
+func TestLiveSampledTripKeepsItsSequences(t *testing.T) {
+	mux, done := atsLiveMux(t)
+	defer done()
+	ctx := context.Background()
+	drop := func() {
+		db.Exec(ctx, "DELETE FROM collections WHERE id = 'sampled_gap'")
+		db.Exec(ctx, "DROP TABLE IF EXISTS sampled_gap")
+	}
+	drop()
+	defer drop()
+	for _, sql := range []string{
+		"INSERT INTO collections (id, title, item_type, crs) VALUES ('sampled_gap', 'gap', 'movingfeature', 4326)",
+		"CREATE TABLE sampled_gap (id integer PRIMARY KEY, trip tgeompoint)",
+		`INSERT INTO sampled_gap VALUES
+			(1, 'SRID=4326;{[Point(1 1)@2026-01-01 08:00Z, Point(2 1)@2026-01-01 08:20Z],
+				[Point(5 1)@2026-01-01 08:40Z, Point(5 1)@2026-01-01 09:00Z]}'),
+			(2, 'SRID=4326;{Point(1 2)@2026-01-01 08:10Z, Point(2 2)@2026-01-01 08:20Z}'),
+			(3, NULL)`,
+	} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evs, err := collectionPositions(ctx, "sampled_gap", 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range evs {
+		got = append(got, eventAt(ev)+" "+itoa(ev["sequence"].(int)))
+	}
+	want := []string{"1 08:00 1", "1 08:10 1", "2 08:10 1", "1 08:20 1", "2 08:20 1", "1 08:40 2", "1 08:50 2", "1 09:00 2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the sampled positions are %v, want %v", got, want)
+	}
+	rec := atsDo(t, mux, "GET", "/collections/sampled_gap/trajectories?sample=600", "")
+	var doc struct {
+		Trips []struct {
+			ID   int         `json:"id"`
+			Path [][]float64 `json:"path"`
+		} `json:"trips"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &doc) != nil {
+		t.Fatalf("GET trajectories = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var paths []string
+	for _, trip := range doc.Trips {
+		paths = append(paths, itoa(trip.ID)+" "+itoa(len(trip.Path)))
+	}
+	if want := []string{"1 3", "2 2", "1 3"}; !reflect.DeepEqual(paths, want) {
+		t.Errorf("the trajectories hold %v (feature and points), want %v", paths, want)
 	}
 }
 

@@ -919,25 +919,36 @@
         "x-mobilityapi-extension": true
       }
     },
-    "/v2.0/{entities}": {
+    "/v2.0": {
       "get": {
         "responses": {
           "200": {
             "description": "OK"
           }
         },
-        "summary": "OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), or one entity of it by its key, as Things('ships:1')",
+        "summary": "OGC SensorThings API: the service document, its entity sets and the requirements the service implements",
         "x-conformance-class": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
       }
     },
-    "/v2.0/{entities}/{relation}": {
+    "/v2.0/$metadata": {
       "get": {
         "responses": {
           "200": {
             "description": "OK"
           }
         },
-        "summary": "OGC SensorThings API: the entities a navigation attribute of an entity leads to, as Things('ships:1')/HistoricalLocations",
+        "summary": "OGC SensorThings API: the data model, in the JSON representation of the OData Common Schema Definition Language",
+        "x-conformance-class": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+      }
+    },
+    "/v2.0/{path...}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "OGC SensorThings API: an entity set (Things, Locations, HistoricalLocations, Datastreams, Sensors, ObservedProperties, Observations, Features, FeatureTypes), an entity of it by its key, as Things('ships:1'), and from an entity its relations, its attributes, their raw value ($value) and the references of a relation ($ref), as Things('ships:1')/Datastreams",
         "x-conformance-class": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
       }
     }

@@ -1,4 +1,5 @@
 {
+  "@context": "/v2.0/$metadata#Sensors/$entity",
   "@id": "/v2.0/Sensors('conformance')",
   "id": "conformance",
   "name": "conformance",

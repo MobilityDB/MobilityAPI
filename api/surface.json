@@ -677,23 +677,19 @@
   },
   {
     "method": "GET",
-    "path": "/v2.0/{entities}",
+    "path": "/v2.0",
     "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
-    "functions": [
-      "atTime",
-      "endInstant",
-      "getTimestamp",
-      "getValue",
-      "instants",
-      "setSRID",
-      "startValue",
-      "timestamps",
-      "transform"
-    ]
+    "functions": []
   },
   {
     "method": "GET",
-    "path": "/v2.0/{entities}/{relation}",
+    "path": "/v2.0/$metadata",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "functions": []
+  },
+  {
+    "method": "GET",
+    "path": "/v2.0/{path...}",
     "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
     "functions": [
       "atTime",

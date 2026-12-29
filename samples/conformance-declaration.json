@@ -25,7 +25,10 @@
     "http://www.opengis.net/spec/ogcapi-edr-1/1.1/conf/collections",
     "http://www.opengis.net/spec/ogcapi-edr-1/1.1/conf/queries",
     "http://www.opengis.net/spec/ogcapi-edr-1/1.1/conf/covjson",
-    "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+    "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/abstract",
+    "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/read",
+    "http://www.opengis.net/spec/sensorthings/2.0/conf-class/binding/http"
   ]
 }
 

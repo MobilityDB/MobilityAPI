@@ -36,8 +36,15 @@ import (
 // version number of the standard (clause 9.6.1).
 const staRoot = "/v2.0/"
 
-// confSTADataModel is the conformance class A.4, the core data model.
-const confSTADataModel = "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+// The conformance classes of OGC 23-019 the service declares: A.4, the core data
+// model; A.5, the abstract API, which a service meets through A.6, its reads; and
+// A.1, their binding to HTTP. ats_sensorthings_read_test.go holds their tests.
+const (
+	confSTADataModel = "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core"
+	confSTAAPI       = "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/abstract"
+	confSTARead      = "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/read"
+	confSTAHTTP      = "http://www.opengis.net/spec/sensorthings/2.0/conf-class/binding/http"
+)
 
 // staAttr is one member of an entity, and staEntity an entity as its members in
 // the order the tables of the standard list them.
@@ -667,18 +674,16 @@ func staOne(ctx context.Context, set staSet, sel staSel) (one staEntity, err err
 	return one, err
 }
 
-// staPageOf is the page of a set the options ask for, and whether the service
-// limits it rather than the request: a $top over the largest page is discarded
-// (clause 9.9.3.6), and a set stating none is read a default page at a time, as
-// #streamItems reads the features of a collection.
+// staPageOf is the page of a set the options ask for, and whether a next page may
+// follow it: a $top states the size of a page, as one the service chooses is, and
+// the answer leads to the entities it leaves out (Listing 40 and abstract test
+// A.37 of OGC 23-019). A page of no entity leads nowhere.
 func staPageOf(set staSet, o staOptions) (page staPage, served bool, err error) {
-	page.limit, served = defaultLimit, true
+	page.limit = defaultLimit
 	if o.top != nil {
-		page.limit, served = *o.top, false
-		if page.limit > maxLimit {
-			page.limit, served = maxLimit, true
-		}
+		page.limit = min(*o.top, maxLimit)
 	}
+	served = page.limit > 0
 	if o.ordered() {
 		if o.token != "" {
 			o.skip, err = staNumber("$skiptoken", o.token)

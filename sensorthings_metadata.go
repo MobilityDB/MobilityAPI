@@ -105,12 +105,14 @@ func staMetadataDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, staMetadata())
 }
 
-// staRequirements are the requirements classes and the requirements of the
-// standard the service implements, as its service document lists them. The classes
-// of the reads and of the HTTP binding are not among them until their abstract
-// tests (A.6 and A.8) are in the suite; the requirements they hold are.
+// staRequirements are the requirements classes the service implements and the
+// requirements of its reads and of their binding, as its service document lists
+// them.
 var staRequirements = []string{
 	"http://www.opengis.net/spec/sensorthings/2.0/req-class/datamodel/core",
+	"http://www.opengis.net/spec/sensorthings/2.0/req-class/api/abstract",
+	"http://www.opengis.net/spec/sensorthings/2.0/req-class/api/read",
+	"http://www.opengis.net/spec/sensorthings/2.0/req-class/binding/http",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/paths",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/precedence",
 	"http://www.opengis.net/spec/sensorthings/2.0/req/api/read/options/select",

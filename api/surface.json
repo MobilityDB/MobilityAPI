@@ -684,19 +684,19 @@
   {
     "method": "GET",
     "path": "/v2.0",
-    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/binding/http",
     "functions": []
   },
   {
     "method": "GET",
     "path": "/v2.0/$metadata",
-    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/read",
     "functions": []
   },
   {
     "method": "GET",
     "path": "/v2.0/{path...}",
-    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/datamodel/core",
+    "conformanceClass": "http://www.opengis.net/spec/sensorthings/2.0/conf-class/api/read",
     "functions": [
       "atTime",
       "endInstant",

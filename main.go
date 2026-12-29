@@ -273,9 +273,9 @@ func routeTable() []route {
 		{"GET", "/collections/{cid}/tgsequence/queries/{qid}/ws", websocketQuery, extension},
 		{"DELETE", "/collections/{cid}/tgsequence/queries/{qid}", deleteQuery, extension},
 		// OGC SensorThings API: the data model, and every resource path over it
-		{"GET", "/v2.0", staServiceDocument, confSTADataModel},
-		{"GET", "/v2.0/$metadata", staMetadataDocument, confSTADataModel},
-		{"GET", "/v2.0/{path...}", staRead, confSTADataModel},
+		{"GET", "/v2.0", staServiceDocument, confSTAHTTP},
+		{"GET", "/v2.0/$metadata", staMetadataDocument, confSTARead},
+		{"GET", "/v2.0/{path...}", staRead, confSTARead},
 	}
 	// OGC API - EDR: the queries of a collection (#edrCollectionQuery), the
 	// instances of a raster collection, one per period, and the queries of each.
@@ -413,7 +413,7 @@ func landing(w http.ResponseWriter, r *http.Request) {
 // conformance writes the conformance declaration, beside #landing: the classes
 // of OGC API - Moving Features and Common the tier implements, the
 // #coverageConformance classes of OGC API - Coverages its raster collections do,
-// and the data model of OGC SensorThings API.
+// and the data model, the reads and the HTTP binding of OGC SensorThings API.
 //
 // Each class is named as its standard publishes it. OGC API - Common - Part 2
 // and the Coverages draft publish their identifiers under https:// in their
@@ -431,7 +431,7 @@ func conformsTo() []string {
 		confMFCommon, confMFCollection, confMovingFeatures, confCommonCore, confCommonLanding,
 		confCommonCollections,
 	}, append(coverageConformance, edrConformance, edrCollectionsConformance, edrQueriesConformance,
-		edrCovJSONConformance, confSTADataModel)...)
+		edrCovJSONConformance, confSTADataModel, confSTAAPI, confSTARead, confSTAHTTP)...)
 	var out []string
 	for _, c := range classes {
 		out = append(out, c)

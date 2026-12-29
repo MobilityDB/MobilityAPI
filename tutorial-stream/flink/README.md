@@ -14,11 +14,13 @@ backend.
 ## Build the classpath
 
 The job compiles and runs against MobilityFlink's wirings, the JMEOS jar, and the
-Flink runtime:
+Flink runtime, all three from a [MobilityFlink](https://github.com/MobilityDB/MobilityFlink)
+built as its README states, which installs the JMEOS jar and leaves the MEOS
+library in `.meos-chain/prefix/lib`:
 
 ```
-FP=/path/to/MobilityFlink/flink-processor
-CP="$FP/target/classes:$FP/jar/JMEOS.jar:$(cd $FP && mvn -o -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout)"
+MF=/path/to/MobilityFlink
+CP="$MF/binding/target/classes:$(cd $MF && mvn -o -q -pl binding dependency:build-classpath -Dmdep.outputFile=/dev/stdout)"
 javac -cp "$CP" -d . MfStreamBridgeJob.java
 ```
 

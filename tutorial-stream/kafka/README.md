@@ -16,11 +16,13 @@ a named function to a database backend.
 ## Build the classpath
 
 The job compiles and runs against Kafka Streams (with `kafka-streams-test-utils`
-for `TopologyTestDriver`) and the JMEOS jar:
+for `TopologyTestDriver`) and the JMEOS jar, both from a
+[MobilityKafka](https://github.com/MobilityDB/MobilityKafka) built as its README
+states, which installs the JMEOS jar:
 
 ```
-KS=/path/to/kafka-streams-app
-CP="$KS/jar/JMEOS.jar:$(cd $KS && mvn -o -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout)"
+MK=/path/to/MobilityKafka
+CP="$(cd $MK && mvn -o -q -pl binding dependency:build-classpath -Dmdep.outputFile=/dev/stdout)"
 javac -cp "$CP" -d . MfStreamKafkaBridgeJob.java
 ```
 

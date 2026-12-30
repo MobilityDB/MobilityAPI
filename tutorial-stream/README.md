@@ -10,7 +10,7 @@ Events — the streaming counterpart of applying a float operation to a scalar.
 
 The notebook is plain HTTP + SSE, so it is **engine-agnostic**: it runs on the
 in-process `meos-local` engine, and the same notebook drives the Flink, Kafka
-Streams, and Spark Structured Streaming engines once selected. Those plug into
+Streams, Nebula, and Spark Structured Streaming engines once selected. Those plug into
 the `StreamEngine` seam exactly as PostgreSQL, DuckDB, and Spark plug into the
 request–response `Backend` seam.
 
@@ -25,14 +25,16 @@ The engine is chosen where the tier starts, not in the notebook:
 
 The Kafka Streams engine (`MFAPI_STREAM_ENGINE=kafka`) plugs into the same seam
 through the same line-protocol contract; see [`kafka/README.md`](kafka/README.md)
-for its bridge job and configuration (`MFAPI_KAFKA_CMD`, `MFAPI_KAFKA_LIBPATH`). A
+for its bridge job and configuration (`MFAPI_KAFKA_CMD`, `MFAPI_KAFKA_LIBPATH`). So
+does the Nebula engine (`MFAPI_STREAM_ENGINE=nebula`); see
+[`nebula/README.md`](nebula/README.md) (`MFAPI_NEBULA_CMD`, `MFAPI_NEBULA_LIBPATH`). A
 Spark Structured Streaming engine plugs in the same way.
 
 `MFAPI_STREAM_ENGINE` sets the tier's default engine; a single running tier can
 also switch engines per query — a query may carry `"engine": "flink" | "kafka" |
-"meos-local"` in its `POST …/queries` body to run on that engine regardless of the
+"nebula" | "meos-local"` in its `POST …/queries` body to run on that engine regardless of the
 default (empty uses the default). The query's response reports the engine that
-served it in its `engine` field, so the tutorial can drive Flink, Kafka and the
+served it in its `engine` field, so the tutorial can drive Flink, Kafka, Nebula and the
 in-process engine live in one tier (each named cluster engine still requires its
 `MFAPI_<RUNTIME>_CMD`, and fails loudly if unset).
 

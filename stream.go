@@ -57,7 +57,7 @@ type QuerySpec struct {
 	Window   Window        // the window over which Agg is computed
 	Ptype    string        // the property's OGC type (TReal | TInteger | TText | TBoolean)
 	Interval time.Duration // pacing between emitted records
-	Engine   string        // per-query engine override ("flink"|"kafka"|"meos-local"); empty = the process default
+	Engine   string        // per-query engine override ("flink"|"kafka"|"nebula"|"meos-local"); empty = the process default
 	// A geometry query aggregating its windows (#geometryAggregations) reads the
 	// feature's temporal geometry of type GeoType, held in the collection's
 	// system SRID, as the hex WKB Value, and an INTERSECT reads the WKT Region
@@ -168,8 +168,8 @@ type QueryHandle interface {
 var makeEngine = selectEngine
 
 // selectEngine picks the streaming engine from MFAPI_STREAM_ENGINE: "flink" runs
-// queries as Flink DataStream jobs and "kafka" as Kafka Streams jobs (both cluster
-// engines bridged over the same line protocol); anything else uses the in-process
+// queries as Flink DataStream jobs, "kafka" as Kafka Streams jobs and "nebula" as
+// Nebula queries (all bridged over the same line protocol); anything else uses the in-process
 // meos-local engine (defaultStreamEngine, defined per build tag — the cgo MEOS
 // engine under -tags meos, a stub otherwise). All sit behind the same
 // StreamEngine seam.
@@ -179,6 +179,8 @@ func selectEngine() (StreamEngine, error) {
 		return newFlinkEngine()
 	case "kafka":
 		return newKafkaEngine()
+	case "nebula":
+		return newNebulaEngine()
 	}
 	return defaultStreamEngine()
 }
@@ -211,7 +213,7 @@ var (
 
 // engineFor returns the engine for a per-query override name, built once per name
 // and cached. An empty name uses the process default (streamEngine). This lets a
-// single running tier serve flink, kafka and meos-local queries side by side, so
+// single running tier serve flink, kafka, nebula and meos-local queries side by side, so
 // the tutorial can switch engines live without restarting.
 func engineFor(name string) (StreamEngine, error) {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -232,10 +234,12 @@ func engineFor(name string) (StreamEngine, error) {
 		e, err = newFlinkEngine()
 	case "kafka":
 		e, err = newKafkaEngine()
+	case "nebula":
+		e, err = newNebulaEngine()
 	case "meos", "meos-local", "local":
 		e, err = defaultStreamEngine()
 	default:
-		return nil, fmt.Errorf("unknown stream engine %q (flink|kafka|meos-local)", name)
+		return nil, fmt.Errorf("unknown stream engine %q (flink|kafka|nebula|meos-local)", name)
 	}
 	if err != nil {
 		return nil, err

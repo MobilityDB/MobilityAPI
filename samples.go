@@ -145,7 +145,7 @@ func emitSamples(dir string) error {
 		sample{file: "sensorthings-historical-locations", path: thing + "/HistoricalLocations", what: "the HistoricalLocations of a Thing"},
 		sample{file: "sensorthings-datastream", path: datastream, what: "a Datastream entity"},
 		sample{file: "sensorthings-sensor", path: datastream + "/Sensor", what: "the Sensor of a Datastream"},
-		sample{file: "sensorthings-observed-property", path: datastream + "/ObservedProperty", what: "the ObservedProperty of a Datastream"},
+		sample{file: "sensorthings-observed-property", path: datastream + "/ObservedProperties", what: "the ObservedProperties of a Datastream"},
 		sample{file: "sensorthings-observations", path: datastream + "/Observations", what: "the Observations of a Datastream"},
 	)
 

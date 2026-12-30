@@ -21,17 +21,17 @@ func TestSensorThingsOptions(t *testing.T) {
 	if o := read("Things", "$select=distinct:properties/type"); !o.distinct || len(o.paths[0]) != 2 {
 		t.Errorf("Listing 48 reads as %+v", o)
 	}
-	const nested = "Observations($select=result,phenomenonTime;$orderby=phenomenonTime desc;$top=1),ObservedProperty"
+	const nested = "Observations($select=result,phenomenonTime;$orderby=phenomenonTime desc;$top=1),ObservedProperties"
 	for _, raw := range []string{"$expand=" + nested, "%24expand=" + url.QueryEscape(nested)} {
 		o := read("Datastreams", raw)
-		if len(o.expand) != 2 || o.expand[1].relation.name != "ObservedProperty" {
+		if len(o.expand) != 2 || o.expand[1].relation.name != "ObservedProperties" {
 			t.Fatalf("Listing 51 reads as %+v", o)
 		}
 		if in := o.expand[0].options; len(in.paths) != 2 || *in.top != 1 || !in.order[0].desc {
 			t.Errorf("the options of the Observations of Listing 51 read as %+v", in)
 		}
 	}
-	if o := read("Things", "$expand=Datastreams($expand=ObservedProperty)"); len(o.expand[0].options.expand) != 1 {
+	if o := read("Things", "$expand=Datastreams($expand=ObservedProperties)"); len(o.expand[0].options.expand) != 1 {
 		t.Errorf("Listing 50 reads as %+v", o)
 	}
 	if o := read("Observations", "$orderby=Datastream/id%20desc,+phenomenonTime&$skip=2&$count=true"); len(o.order) != 2 ||

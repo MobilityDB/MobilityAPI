@@ -44,5 +44,5 @@ differs between two regenerations of an unchanged service.
 | [`sensorthings-historical-locations.json`](sensorthings-historical-locations.json) | 200 | `GET /v2.0/Things('conformance:1')/HistoricalLocations` | the HistoricalLocations of a Thing |
 | [`sensorthings-datastream.json`](sensorthings-datastream.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')` | a Datastream entity |
 | [`sensorthings-sensor.json`](sensorthings-sensor.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/Sensor` | the Sensor of a Datastream |
-| [`sensorthings-observed-property.json`](sensorthings-observed-property.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/ObservedProperty` | the ObservedProperty of a Datastream |
+| [`sensorthings-observed-property.json`](sensorthings-observed-property.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/ObservedProperties` | the ObservedProperties of a Datastream |
 | [`sensorthings-observations.json`](sensorthings-observations.json) | 200 | `GET /v2.0/Datastreams('conformance:1:anchored')/Observations` | the Observations of a Datastream |

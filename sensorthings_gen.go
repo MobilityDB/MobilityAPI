@@ -57,7 +57,7 @@ var staTables = []staEntityType{
 		relations: []staRelation{
 			{name: "Thing", target: "Things", many: false, required: true},
 			{name: "Sensor", target: "Sensors", many: false, required: true},
-			{name: "ObservedProperty", target: "ObservedProperties", many: true, required: true},
+			{name: "ObservedProperties", target: "ObservedProperties", many: true, required: true},
 			{name: "Observations", target: "Observations", many: true, required: false},
 			{name: "ProximateFeatureOfInterest", target: "Features", many: false, required: false},
 			{name: "UltimateFeaturesOfInterest", target: "Features", many: true, required: false},

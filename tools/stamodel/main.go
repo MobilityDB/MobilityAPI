@@ -32,8 +32,10 @@ const standardURL = "https://docs.ogc.org/is/23-019/23-019.html"
 
 // corrections are the names a table states that the rest of the standard does
 // not: the paths and the listings of the standard all name the relation of a
-// Thing to its Location entities Locations.
-var corrections = map[string]string{"Thing/Location": "Locations"}
+// Thing to its Location entities Locations, and the relation of a Datastream to
+// one or more ObservedProperty entities is ObservedProperties, a typo of Table 11
+// (https://github.com/opengeospatial/sensorthings/issues/225).
+var corrections = map[string]string{"Thing/Location": "Locations", "Datastream/ObservedProperty": "ObservedProperties"}
 
 // dataTypes are the data types the list of clause 9 states otherwise than a table:
 // the validTime of an Observation is a TM_Interval, whose end is not part of it.

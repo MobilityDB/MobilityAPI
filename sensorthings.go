@@ -10,10 +10,9 @@
 // assembled here, as #buildFeature assembles a feature.
 //
 // Where the tables of the standard and its informative CSDL example name a
-// relation differently, the table is followed, being the normative one: a
-// Datastream links to its ObservedProperty. The relation of a Thing its Table 4
-// calls Location is Locations, as every listing and every resource path of the
-// standard writes it.
+// relation differently, the table is followed, being the normative one, but for
+// the two names tools/stamodel corrects: a Thing links to its Locations and a
+// Datastream to its ObservedProperties.
 package main
 
 import (
@@ -208,7 +207,7 @@ var staRelate = map[string]func(staSel) staSel{
 	"HistoricalLocations/Thing":      staThingOf,
 	"Datastreams/Thing":              staThingOf,
 	"Datastreams/Sensor":             func(s staSel) staSel { return staSel{cid: s.cid} },
-	"Datastreams/ObservedProperty":   func(s staSel) staSel { return staSel{cid: s.cid, name: s.name} },
+	"Datastreams/ObservedProperties": func(s staSel) staSel { return staSel{cid: s.cid, name: s.name} },
 	"Datastreams/Observations":       staSame,
 	"Sensors/Datastreams":            staSame,
 	"ObservedProperties/Datastreams": staSame,

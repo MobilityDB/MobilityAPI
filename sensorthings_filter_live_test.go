@@ -45,6 +45,7 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 	number := func(v any) bool { _, ok := v.(float64); return ok }
 	named := func(name string) func(entity) bool { return func(e entity) bool { return e["name"] == name } }
 	start := func(e entity) time.Time { return staMoment(staAt(e, "phenomenonTime/start")) }
+	end := func(e entity) time.Time { return staMoment(staAt(e, "phenomenonTime/end")) }
 	eight := time.Date(2026, 1, 1, 8, 10, 0, 0, time.UTC)
 	const square = "geometry'POLYGON((10.19 56.11,10.21 56.11,10.21 56.13,10.19 56.13,10.19 56.11))'"
 	within := func(e entity) bool {
@@ -98,6 +99,12 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 			return many(e["Thing"].(entity), "Datastreams", named("heading"))
 		}},
 		{"Datastreams", "", "resultType/type eq 'Quantity'", func(e entity) bool { return staAt(e, "resultType/type") == "Quantity" }},
+		{"Datastreams", "", "phenomenonTime/end gt 2026-01-01T08:10:00Z", func(e entity) bool { return end(e).After(eight) }},
+		{"Datastreams", "", "phenomenonTime lt 2026-01-01T08:20:00Z", func(e entity) bool { return end(e).Before(eight.Add(10 * time.Minute)) }},
+		{"Datastreams", "", "phenomenonTime ge 2026-01-01T08:00:00Z", func(e entity) bool { return start(e).After(eight.Add(-10 * time.Minute)) }},
+		{"Observations", "Datastream", "phenomenonTime eq Datastream/phenomenonTime/end", func(e entity) bool {
+			return start(e).Equal(end(e["Datastream"].(entity)))
+		}},
 		{"Datastreams", "", "properties eq null", func(e entity) bool { return e["properties"] == nil }},
 		{"Datastreams", "", "properties/unitOfMeasure ne 'x'", func(entity) bool { return true }},
 		{"Datastreams", "Sensor", "Sensor/id eq 'conformance' and contains(description, 'ground')", func(e entity) bool {

@@ -9,6 +9,10 @@
     "label": "anchored",
     "definition": "/v2.0/ObservedProperties('conformance:anchored')"
   },
+  "phenomenonTime": {
+    "end": "2026-01-01T08:45:00+00:00",
+    "start": "2026-01-01T08:00:00+00:00"
+  },
   "interpolation": "Step",
   "Thing@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Thing",
   "Sensor@navigationLink": "/v2.0/Datastreams('conformance:1:anchored')/Sensor",

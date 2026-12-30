@@ -389,6 +389,9 @@ func TestLiveSensorThingsValues(t *testing.T) {
 	if e["name"] != name || e["@id"] != link {
 		t.Errorf("%s answers %v named %v", link, e["@id"], e["name"])
 	}
+	if b, _ := json.Marshal(e["phenomenonTime"]); string(b) != `{"end":"2026-01-02T00:00:00+00:00","start":"2026-01-01T00:00:00+00:00"}` {
+		t.Errorf("the time of the Datastream is %s, not that from its first to its last Observation", b)
+	}
 	if b, _ := json.Marshal(e["resultType"].(map[string]any)["uom"]); string(b) != `{"href":"http://www.opengis.net/def/nil/OGC/0/unknown"}` {
 		t.Errorf("an unstated unit is written %s", b)
 	}

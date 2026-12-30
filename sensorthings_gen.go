@@ -92,7 +92,7 @@ var staTables = []staEntityType{
 			{name: "phenomenonTime", typ: "TM_Object", required: true},
 			{name: "result", typ: "ANY", required: true},
 			{name: "resultTime", typ: "TM_Instant", required: false},
-			{name: "validTime", typ: "TM_Period", required: false},
+			{name: "validTime", typ: "TM_Interval", required: false},
 			{name: "properties", typ: "JSON_Object", required: false},
 		},
 		relations: []staRelation{

@@ -260,7 +260,9 @@ func staRank(v any) (rank int, number float64, text string) {
 	case float64:
 		return 3, v, ""
 	case map[string]any:
-		return staRank(v["start"])
+		start, _ := v["start"].(string)
+		end, _ := v["end"].(string)
+		return 1, 0, start + " " + end
 	}
 	return 4, 0, ""
 }
@@ -283,6 +285,7 @@ func TestLiveSensorThingsOrder(t *testing.T) {
 		{"Things", "", "name", "id"}, {"Things", "", "properties/mmsi", "name"}, {"Things", "", "description", "id"},
 		{"Locations", "", "name", "id"}, {"HistoricalLocations", "Thing", "Thing/name", "time"},
 		{"Datastreams", "Thing", "Thing/properties/name", "name"}, {"Datastreams", "Sensor", "resultType/type", "Sensor/id"},
+		{"Datastreams", "", "phenomenonTime", "id"}, {"Datastreams", "", "phenomenonTime/end", "name"},
 		{"Sensors", "", "name", "id"}, {"ObservedProperties", "", "definition", "name"},
 		{"Observations", "", "result", "phenomenonTime"}, {"Observations", "", "phenomenonTime", "result"},
 		{"Observations", "Datastream($expand=Thing)", "Datastream/Thing/name", "Datastream/id"},

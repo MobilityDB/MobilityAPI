@@ -257,6 +257,8 @@ func (c *staCompiler) path(path []string) staValue {
 	s, path := c.scope(path)
 	cols, kinds := s.columns(path), staKinds(s.set, path)
 	switch {
+	case len(cols) == 2 && kinds[0] == "timestamptz":
+		return staValue{kind: "interval", sql: cols[0], end: cols[1]}
 	case len(cols) == 2:
 		return staValue{kind: "json", num: cols[0], sql: cols[1]}
 	case kinds[0] == "timestamptz":

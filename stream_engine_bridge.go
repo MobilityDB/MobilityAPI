@@ -14,11 +14,13 @@
 // Kafka Streams (MFAPI_STREAM_ENGINE=kafka), MFAPI_NEBULA_CMD/MFAPI_NEBULA_LIBPATH
 // for Nebula (MFAPI_STREAM_ENGINE=nebula).
 //
-// Each line of the job's stdin holds a float and its event time (#eventClock), in
-// microseconds since 1970; each line of its stdout holds the transformed float and
-// the watermark of the job, an event time as well, once the watermark reaches the
-// record. The lines come back in order (the job runs at parallelism 1), so each
-// output is paired with its source instant's timestamp through a FIFO.
+// Each line of the job's stdin holds a record and its event time (#eventClock), in
+// microseconds since 1970; each line of its stdout holds the answer and the
+// watermark of the job, an event time as well, once the watermark reaches the
+// record. The record is a float and its answer the transformed float, or, for the
+// operation #positionsOp, the position of a feature (#positionRecord) and its answer
+// that position as MF-JSON. The lines come back in order (the job runs at
+// parallelism 1), so each output is paired with its source record through a FIFO.
 package main
 
 import (
@@ -40,6 +42,9 @@ func newBridgeEngine(name, cmdEnv, libEnv string) (StreamEngine, error) {
 	}
 	return &bridgeEngine{name: name, argv: strings.Fields(cmd), libPath: os.Getenv(libEnv)}, nil
 }
+
+// bridgeInFlight is the most records a job has read and not answered.
+const bridgeInFlight = 1024
 
 func newFlinkEngine() (StreamEngine, error) {
 	return newBridgeEngine("flink", "MFAPI_FLINK_CMD", "MFAPI_FLINK_LIBPATH")
@@ -69,12 +74,36 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 	if !ok {
 		return nil, fmt.Errorf("unknown operation %q", spec.Op)
 	}
-	args := append([]string{}, e.argv[1:]...)
-	args = append(args, spec.Op)
+	args := []string{spec.Op}
 	if info.needsArg {
 		args = append(args, strconv.FormatFloat(spec.Arg, 'g', -1, 64))
 	}
-	cmd := exec.CommandContext(ctx, e.argv[0], args...)
+	return runBridge(ctx, e, args, source, bridgeCodec[Instant, float64]{
+		write: func(in Instant) (Instant, string) { return in, strconv.FormatFloat(in.V, 'g', -1, 64) },
+		read: func(answer string) (float64, bool) {
+			v, err := strconv.ParseFloat(answer, 64)
+			return v, err == nil
+		},
+		event: func(in Instant, v float64) Event {
+			return Event{"datetime": in.T, "value": v, "property": spec.Pname, "operation": spec.Op}
+		},
+	})
+}
+
+// bridgeCodec states how the records R of a query travel through a bridge job and
+// how its answers, read as V, become the results of the query.
+type bridgeCodec[R, V any] struct {
+	write func(R) (Instant, string)     // the time of a record and its text in the line
+	read  func(answer string) (V, bool) // the answer of a line, false for a line that is none
+	event func(R, V) Event              // the result of a record given its answer
+}
+
+// runBridge starts the job of the engine with the arguments and runs the records of
+// source through it: the feeder writes one line a record, the reader pairs each
+// answer with its record by order and stamps the watermark of the job.
+func runBridge[R, V any](ctx context.Context, e *bridgeEngine, args []string, source <-chan R,
+	codec bridgeCodec[R, V]) (QueryHandle, error) {
+	cmd := exec.CommandContext(ctx, e.argv[0], append(append([]string{}, e.argv[1:]...), args...)...)
 	cmd.Env = os.Environ()
 	if e.libPath != "" {
 		cmd.Env = append(cmd.Env, "LD_LIBRARY_PATH="+e.libPath)
@@ -93,14 +122,14 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 	}
 
 	h := &bridgeHandle{results: make(chan Event, 64), status: "running"}
-	// source timestamps and the shift of their pass, paired with outputs by order
+	// source records and the shift of their pass, paired with outputs by order
 	type sent struct {
-		t     string
-		shift int64
+		record R
+		shift  int64
 	}
-	ts := make(chan sent, 1024)
+	inFlight := make(chan sent, bridgeInFlight)
 
-	// feeder: source instants → the job's stdin, one line each (#bridgeLine).
+	// feeder: source records → the job's stdin, one line each (#bridgeLine).
 	go func() {
 		defer stdin.Close()
 		w := bufio.NewWriter(stdin)
@@ -109,17 +138,18 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 			select {
 			case <-ctx.Done():
 				return
-			case in, ok := <-source:
+			case record, ok := <-source:
 				if !ok {
 					return
 				}
-				event := clock.read(in)
+				at, text := codec.write(record)
+				event := clock.read(at)
 				select {
-				case ts <- sent{in.T, clock.shift}:
+				case inFlight <- sent{record, clock.shift}:
 				case <-ctx.Done():
 					return
 				}
-				if _, err := w.WriteString(bridgeLine(in.V, event)); err != nil {
+				if _, err := w.WriteString(bridgeLine(text, event)); err != nil {
 					return
 				}
 				if err := w.Flush(); err != nil {
@@ -129,8 +159,8 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 		}
 	}()
 
-	// reader: the job's stdout (#parseBridgeLine) → result instants, each carrying
-	// its source instant's timestamp and the job's watermark.
+	// reader: the job's stdout (#parseBridgeLine) → results, each carrying
+	// its source record's timestamp and the job's watermark.
 	go func() {
 		defer close(h.results)
 		// The exit of the job is the end of the query, save when the query is
@@ -144,17 +174,21 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 		}()
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {
-			v, event, ok := parseBridgeLine(sc.Text())
+			answer, event, ok := parseBridgeLine(sc.Text())
+			if !ok {
+				continue
+			}
+			v, ok := codec.read(answer)
 			if !ok {
 				continue
 			}
 			var from sent
 			select {
-			case from = <-ts:
+			case from = <-inFlight:
 			case <-ctx.Done():
 				return
 			}
-			ev := Event{"datetime": from.t, "value": v, "property": spec.Pname, "operation": spec.Op}
+			ev := codec.event(from.record, v)
 			stampWatermark(ev, event, from.shift)
 			select {
 			case h.results <- ev:

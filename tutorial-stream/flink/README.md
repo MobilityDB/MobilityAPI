@@ -5,7 +5,8 @@ spawns. It is a continuous Flink DataStream that reads one float and its event t
 per line from stdin, applies a lifted MEOS operation through MobilityFlink's
 `MeosStatelessMap` wiring (which initialises MEOS per task thread), and writes the
 transformed float and the watermark of the stream per line to stdout. Arguments:
-`<op> [arg]`.
+`<op> [arg]`. With the operation `positions` it answers the positions of moving
+features instead, each built as a temporal point of MEOS.
 
 The MobilityAPI tier holds no MEOS: the `flinkEngine` (pure Go) pipes the source
 instants through this job, where MEOS runs as a JMEOS UDF — the streaming
@@ -56,6 +57,14 @@ at parallelism 1):
 | in | `<value> <event time>` |
 | out | `<transformed value> <watermark>` |
 
+For the operation `positions`, which a query over `.../tgsequence/queries` runs, a
+record is the position of a feature and its answer that position as MF-JSON:
+
+| line | content |
+|---|---|
+| in | `<feature> <longitude> <latitude> [<height>] <event time>` |
+| out | `<feature> <MF-JSON of the temporal point> <watermark>` |
+
 An event time counts microseconds since 1970. The job gives the stream a watermark
 after each record, the greatest event time read, and writes a value once the
 watermark reaches it; a record that arrives late is written at once and moves no
@@ -64,9 +73,9 @@ watermark never moves back, the tier adds to the times of a replay that starts
 again what places them after those of the passes before, and takes it off the
 watermark the job answers (`stream_watermark.go`).
 
-`go test -tags bridgejob -run TestBridgeJobWatermark .`, with `MFAPI_FLINK_CMD`,
+`go test -tags bridgejob -run TestBridgeJobAnswers .`, with `MFAPI_FLINK_CMD`,
 `MFAPI_KAFKA_CMD` and `MFAPI_NEBULA_CMD` set, checks that the three jobs answer the values
-and the watermarks of the in-process engine; it skips a job whose command is not set.
+and the watermarks of the in-process engine, and the positions the service streams; it skips a job whose command is not set.
 
 Any engine that honours this contract (a Kafka Streams or Spark Structured
 Streaming job) plugs in through `MFAPI_FLINK_CMD` without a tier change.

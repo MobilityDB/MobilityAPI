@@ -88,7 +88,13 @@ watermark again. The watermark is the same on each engine: the Flink and Kafka
 Streams jobs answer it with each value.
 
 The geometry query streams the moving feature's position as `{datetime,
-coordinates, sequence, watermark}` events — the feed an animated map consumes. The animated maps of
+coordinates, sequence, watermark}` events — the feed an animated map consumes; that of
+a collection (`/collections/{cid}/tgsequence/queries`) streams those of all its features,
+each with the `id` of its feature. Both run on Flink, Kafka Streams or Nebula as a
+property query does, selected by the same `engine` or `MFAPI_STREAM_ENGINE`: the job
+builds each position as a temporal point of MEOS, and the events are the same on each
+engine, so a map reads one stream whatever the engine. Without one of the three the tier
+streams the positions itself, which needs no MEOS. The animated maps of
 this tutorial are the pages of
 [MobilityDeck's `stream/map`](https://github.com/MobilityDB/MobilityDeck/tree/main/stream/map):
 a browser subscribes to the SSE stream, and

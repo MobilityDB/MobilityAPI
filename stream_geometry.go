@@ -186,6 +186,11 @@ func postGeometryQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	eng, err := positionEngine(body.Engine)
+	if err != nil {
+		httpErr(w, 501, err.Error())
+		return
+	}
 	qctx, qcancel := context.WithCancel(context.Background())
 	events, err := geometryEvents(qctx, tbl, fid, interval)
 	if err != nil {
@@ -194,7 +199,11 @@ func postGeometryQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spec := QuerySpec{Kind: "geometry", CID: cid, FID: fid, Interval: interval, Topic: body.Topic}
-	cq := streamReg.register(spec, nil, events, qcancel)
+	cq, err := registerPositions(qctx, qcancel, eng, spec, events)
+	if err != nil {
+		httpErr(w, 501, err.Error())
+		return
+	}
 	writeJSON(w, 201, cqueryLink(r, cq))
 }
 

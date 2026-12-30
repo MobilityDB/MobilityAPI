@@ -31,6 +31,7 @@ var staEdmTypes = map[string]string{
 	"TM_Instant":     "Edm.DateTimeOffset",
 	"TM_Interval":    staNamespace + ".TM_Interval",
 	"TM_Period":      staNamespace + ".TM_Period",
+	"Boolean":        "Edm.Boolean",
 	"TM_Object":      staNamespace + ".TM_Object",
 	"JSON_Object":    staNamespace + ".Object",
 }

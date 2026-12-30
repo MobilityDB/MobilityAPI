@@ -377,7 +377,11 @@ func TestLiveSensorThingsValues(t *testing.T) {
 	}
 	history := staList(t, mux, thing+"/HistoricalLocations")
 	if want := cid + ":7:20260101T000000Z " + cid + ":7:20260102T000000Z"; staIDs(history) != want {
-		t.Errorf("the HistoricalLocations are %s, want %s", staIDs(history), want)
+		t.Fatalf("the HistoricalLocations are %s, want %s", staIDs(history), want)
+	}
+	// The path is interrupted between the two, and not after the last one
+	if history[0]["interruptedAfter"] != true || history[1]["interruptedAfter"] != nil {
+		t.Errorf("the path is interrupted after the HistoricalLocations %v and %v", history[0], history[1])
 	}
 	now := staList(t, mux, thing+"/Locations")
 	if b, _ := json.Marshal(now[0]["location"]); len(now) != 1 || string(b) != `{"coordinates":[3,3],"type":"Point"}` {
@@ -397,7 +401,7 @@ func TestLiveSensorThingsValues(t *testing.T) {
 	}
 	var results []string
 	for _, o := range staList(t, mux, link+"/Observations") {
-		b, _ := json.Marshal([]any{o["phenomenonTime"].(map[string]any)["start"], o["result"]})
+		b, _ := json.Marshal([]any{o["phenomenonTime"].(map[string]any)["start"], o["result"], o["interruptedAfter"]})
 		results = append(results, string(b))
 		var back map[string]any
 		staGet(t, mux, o["@id"].(string), &back)
@@ -405,8 +409,8 @@ func TestLiveSensorThingsValues(t *testing.T) {
 			t.Errorf("%v answers the entity %v", o["@id"], back["id"])
 		}
 	}
-	if got, want := strings.Join(results, " "), `["2026-01-01T00:00:00+00:00",1] ["2026-01-01T12:00:00.25+00:00",3] `+
-		`["2026-01-02T00:00:00+00:00",0.1]`; got != want {
+	if got, want := strings.Join(results, " "), `["2026-01-01T00:00:00+00:00",1,true] ["2026-01-01T12:00:00.25+00:00",3,null] `+
+		`["2026-01-02T00:00:00+00:00",0.1,null]`; got != want {
 		t.Errorf("the Observations are %s, want %s", got, want)
 	}
 

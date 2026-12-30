@@ -61,12 +61,12 @@ func TestSensorThingsExtension(t *testing.T) {
 		for _, a := range e.attributes[n:] {
 			added = append(added, e.name+"/"+a.name)
 			stated := schema[e.name].(map[string]any)[a.name].(map[string]any)
-			if about, _ := stated["@Core.Description"].(string); a.required || !strings.Contains(about, "Discrete when absent") {
+			if about, _ := stated["@Core.Description"].(string); a.required || !strings.Contains(about, " when absent") {
 				t.Errorf("%s/%s is written %v", e.name, a.name, stated)
 			}
 		}
 	}
-	if got := strings.Join(added, " "); got != "Thing/interpolation Datastream/interpolation" {
+	if got := strings.Join(added, " "); got != "Thing/interpolation HistoricalLocation/interruptedAfter Datastream/interpolation Observation/interruptedAfter" {
 		t.Errorf("the service adds %s", got)
 	}
 	if doc["$Reference"].(map[string]any)[staCoreVocabulary] == nil {

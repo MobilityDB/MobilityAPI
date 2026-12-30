@@ -431,6 +431,7 @@
       "rasterTileValue",
       "rasterValue",
       "sequenceN",
+      "sequences",
       "speed",
       "timeSpan",
       "transform"
@@ -700,15 +701,21 @@
     "functions": [
       "atTime",
       "endInstant",
+      "endTimestamp",
       "getTimestamp",
       "getValue",
       "instants",
       "interp",
+      "numSequences",
+      "numTimestamps",
+      "sequences",
       "setSRID",
       "startValue",
       "timeSpan",
+      "timestampN",
       "timestamps",
-      "transform"
+      "transform",
+      "upperInc"
     ]
   }
 ]

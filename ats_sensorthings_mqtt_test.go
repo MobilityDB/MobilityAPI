@@ -555,16 +555,17 @@ func TestLiveSensorThingsPubSubExpand(t *testing.T) {
 
 // A.16: a notification under $filter is of an entity that matches it, and there is
 // one of each that does, as #staFilters has it of a read. The number of each write
-// is due by the values #staTrials writes. Values written to a Datastream change its
-// time, and so the Datastream.
+// is due by the values #staTrials writes: values that start a sequence interrupt
+// those before them, which changes the last Observation of these too, and values
+// written to a Datastream change its time, and so the Datastream.
 func TestLiveSensorThingsPubSubFilter(t *testing.T) {
 	const by = "?$filter="
 	counts := map[string]map[string]int{
 		staTopicRoot + "Things" + by + "properties/kind eq 'b'": {"another feature": 1, "a feature replaced": 1, "a feature deleted": 1,
 			"the collection deleted": 1},
-		staTopicRoot + "Observations" + by + "result gt 10": {"properties": 1, "more values": 1, "a value deleted": 1,
+		staTopicRoot + "Observations" + by + "result gt 10": {"properties": 1, "more values": 2, "a value deleted": 1,
 			"the collection deleted": 1},
-		staTopicRoot + "Observations" + by + "Datastream/Thing/name eq 'Two'": {"a shared property": 1, "values of another": 2, "a feature deleted": 3},
+		staTopicRoot + "Observations" + by + "Datastream/Thing/name eq 'Two'": {"a shared property": 1, "values of another": 3, "a feature deleted": 3},
 		staTopicRoot + "Datastreams" + by + "phenomenonTime/end ge 2026-01-02T01:00:00Z": {"values of another": 1, "more values": 1,
 			"values that go on as the last ones": 1, "a value deleted": 1, "a feature deleted": 1, "the collection deleted": 1},
 		staTopicRoot + "Datastreams" + by + "startswith(name,'st')": {"properties": 1, "a property deleted": 1},
@@ -637,6 +638,39 @@ func TestSensorThingsWrites(t *testing.T) {
 	for route := range staWrites {
 		if !routes[route] {
 			t.Errorf("%s is no route", route)
+		}
+	}
+}
+
+// The window of an append holds the last instant before it, after which the values
+// may be interrupted, where a sequence excludes the bound it ends at too.
+func TestLiveSensorThingsAppended(t *testing.T) {
+	_, done := atsLiveMux(t)
+	defer done()
+	window := staAppended([]byte(`{"values":[5,6],"datetimes":["2026-01-05T00:00:00Z","2026-01-06T00:00:00Z"],"interpolation":"Linear"}`))
+	for value, want := range map[string]string{
+		"[1@2026-01-01, 4@2026-01-02, 3@2026-01-03)":                   "4",
+		"{[1@2026-01-01, 2@2026-01-02], [3@2026-01-03]}":               "2 3",
+		"[1@2026-01-01, 3@2026-01-03)":                                 "1",
+		"[3@2026-01-03]":                                               "3",
+		"{[1@2026-01-01, 2@2026-01-02], [5@2026-01-05, 8@2026-01-08]}": "1 2 5",
+		"[7@2026-01-07, 8@2026-01-08]":                                 "",
+	} {
+		w := &staWhere{}
+		held := staObservedIn("v", "tfloat", window, w)
+		sql := "SELECT coalesce(string_agg(CAST(getValue(i) AS text), ' ' ORDER BY getTimestamp(i)), '') FROM (SELECT unnest(instants(" +
+			held + ")) AS i FROM (SELECT CAST(" + staLit(value) + " AS tfloat) AS v) s) r"
+		if err := staEach(context.Background(), sql, w.args, func(rows Rows) error {
+			var got string
+			if err := rows.Scan(&got); err != nil {
+				return err
+			}
+			if got != want {
+				t.Errorf("the window of an append to %s holds the values %s, not %s", value, got, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("%v (%s)", err, sql)
 		}
 	}
 }

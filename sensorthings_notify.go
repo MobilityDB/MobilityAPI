@@ -190,8 +190,9 @@ func staWritten(route string, r *http.Request) (sel staSel) {
 }
 
 // staAppended is the window from the first to the last of the datetimes a body of
-// MF-JSON states, nil when it states none or one that is not of RFC 3339, whose
-// reading is that of the database.
+// MF-JSON states, and the instant before them, after which the values are
+// interrupted when the body starts a sequence. It is nil when the body states no
+// datetime or one that is not of RFC 3339, whose reading is that of the database.
 func staAppended(body []byte) *staWindow {
 	var doc any
 	if json.Unmarshal(body, &doc) != nil {
@@ -233,7 +234,7 @@ func staAppended(body []byte) *staWindow {
 	if !known || from == "" {
 		return nil
 	}
-	return &staWindow{times: []staBound{{"ge", staTerm{"CAST($1 AS timestamptz)", []any{from}}},
+	return &staWindow{times: []staBound{{"from", staTerm{"CAST($1 AS timestamptz)", []any{from}}},
 		{"le", staTerm{"CAST($1 AS timestamptz)", []any{to}}}}}
 }
 

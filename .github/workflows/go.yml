@@ -358,7 +358,8 @@ jobs:
 
       # Each tier is the service built with the DuckDB backend, the first over the
       # database above and the second over the DuckDB file; tools/compare_engines.py
-      # asks both every request of a viewer and exits with the number that differ.
+      # asks both every request of a viewer and every request that writes a feature,
+      # and exits with the number that differ.
       - name: The tier answers the same over MobilityDB and MobilityDuck
         run: |
           go build -tags duckdb -o mfapi-engines .
@@ -374,7 +375,7 @@ jobs:
             done
           done
           rc=0
-          python3 tools/compare_engines.py http://127.0.0.1:8191 http://127.0.0.1:8192 engines.diff || rc=$?
+          python3 tools/compare_engines.py --writes http://127.0.0.1:8191 http://127.0.0.1:8192 engines.diff || rc=$?
           if [ "$rc" -ne 0 ]; then
             cat engines.diff/*.diff
             tail -20 tier-mobilitydb.log tier-mobilityduck.log

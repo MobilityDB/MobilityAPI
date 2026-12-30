@@ -10,7 +10,7 @@
 // of Point features) or GeoParquet (one row per observation), and may be
 // compressed via Content-Encoding (gzip, deflate, br, zstd). The whole batch
 // commits atomically. As everywhere in this tier, the geometry and temporal work
-// run inside MobilityDB (ST_MakePoint / ST_GeomFromWKB, tgeompoint, appendInstant);
+// run inside MobilityDB (ST_Point / ST_GeomFromWKB, tgeompoint, appendInstant);
 // the tier only decodes the wire format.
 package main
 
@@ -124,10 +124,10 @@ func appendBatch(ctx context.Context, tbl string, srid int, obs []observation) (
 		var inst string
 		var args []any
 		if o.wkb != nil {
-			inst = "tgeompoint(ST_SetSRID(ST_GeomFromWKB($1),$2),CAST($3 AS timestamptz))"
+			inst = "setSRID(tgeompoint(ST_GeomFromWKB($1),CAST($3 AS timestamptz)),CAST($2 AS integer))"
 			args = []any{o.wkb, srid, o.t}
 		} else {
-			inst = "tgeompoint(ST_SetSRID(ST_MakePoint($1,$2),$3),CAST($4 AS timestamptz))"
+			inst = "setSRID(tgeompoint(ST_Point($1,$2),CAST($4 AS timestamptz)),CAST($3 AS integer))"
 			args = []any{o.x, o.y, srid, o.t}
 		}
 		idP := "$" + strconv.Itoa(len(args)+1)

@@ -277,7 +277,7 @@ func (o staOptions) sorted(ctx context.Context, q *staSQL, name string, set staS
 	own := &staScope{set: name, alias: "f", sel: sel}
 	c := &staCompiler{ctx: ctx, q: q, own: own, vars: map[string]*staScope{}}
 	if o.filter != nil {
-		sel.window = c.window(*o.filter, name)
+		sel.window = sel.window.and(c.window(*o.filter, name))
 		own.sel = sel
 	}
 	cols, cond := "f.*", ""

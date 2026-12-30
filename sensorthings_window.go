@@ -16,6 +16,17 @@ type staWindow struct {
 	places []staTerm
 }
 
+// and is what both windows require, either of which may be nil.
+func (w *staWindow) and(v *staWindow) *staWindow {
+	if w == nil {
+		return v
+	}
+	if v == nil {
+		return w
+	}
+	return &staWindow{append(append([]staBound{}, w.times...), v.times...), append(append([]staTerm{}, w.places...), v.places...)}
+}
+
 // staBound is a timestamp that others compare to as op states.
 type staBound struct {
 	op string

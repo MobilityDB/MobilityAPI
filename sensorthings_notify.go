@@ -156,7 +156,9 @@ var staWrites = map[string][]string{
 
 // staWritten is what a write may change: a collection, a feature of it or a
 // temporal property of that, as its path names them. The feature a POST of an item
-// creates is named by its body, which is read and put back.
+// creates is named by its body, which is read and put back. A write that appends to
+// a value changes the instants between the first and the last its body states, as
+// merge leaves every other.
 func staWritten(route string, r *http.Request) (sel staSel) {
 	sel.cid = r.PathValue("cid")
 	if fid, ok := staThingKey(sel.cid + ":" + r.PathValue("fid")); ok {
@@ -165,9 +167,16 @@ func staWritten(route string, r *http.Request) (sel staSel) {
 	if name := r.PathValue("pname"); name != "" {
 		sel.name = &name
 	}
-	if route == "POST /collections/{cid}/items" {
+	stated := func() []byte {
 		body, err := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), staFailing{err}))
+		return body
+	}
+	switch route {
+	case "POST /collections/{cid}/items/{fid}/tgsequence", "POST /collections/{cid}/items/{fid}/tproperties/{pname}":
+		sel.window = staAppended(stated())
+	case "POST /collections/{cid}/items":
+		body := stated()
 		var feature struct {
 			ID json.Number `json:"id"`
 		}
@@ -178,6 +187,54 @@ func staWritten(route string, r *http.Request) (sel staSel) {
 		}
 	}
 	return sel
+}
+
+// staAppended is the window from the first to the last of the datetimes a body of
+// MF-JSON states, nil when it states none or one that is not of RFC 3339, whose
+// reading is that of the database.
+func staAppended(body []byte) *staWindow {
+	var doc any
+	if json.Unmarshal(body, &doc) != nil {
+		return nil
+	}
+	var first, last time.Time
+	var from, to string
+	known := true
+	var walk func(v any, dated bool)
+	walk = func(v any, dated bool) {
+		switch v := v.(type) {
+		case map[string]any:
+			for name, member := range v {
+				walk(member, name == "datetimes")
+			}
+		case []any:
+			for _, member := range v {
+				walk(member, dated)
+			}
+		default:
+			if !dated {
+				return
+			}
+			text, _ := v.(string)
+			at, err := time.Parse(time.RFC3339, text)
+			if err != nil {
+				known = false
+				return
+			}
+			if from == "" || at.Before(first) {
+				first, from = at, text
+			}
+			if to == "" || at.After(last) {
+				last, to = at, text
+			}
+		}
+	}
+	walk(doc, false)
+	if !known || from == "" {
+		return nil
+	}
+	return &staWindow{times: []staBound{{"ge", staTerm{"CAST($1 AS timestamptz)", []any{from}}},
+		{"le", staTerm{"CAST($1 AS timestamptz)", []any{to}}}}}
 }
 
 // staFailing is the end of a body whose reading failed, or its end.
@@ -200,9 +257,9 @@ func staConcern(set string, w staSel) staSel {
 	case "ObservedProperties":
 		return staSel{cid: w.cid, name: w.name}
 	case "Datastreams", "Observations":
-		return staSel{cid: w.cid, fid: w.fid, name: w.name}
+		return staSel{cid: w.cid, fid: w.fid, name: w.name, window: w.window}
 	}
-	return staSel{cid: w.cid, fid: w.fid}
+	return staSel{cid: w.cid, fid: w.fid, window: w.window}
 }
 
 // staSeen are entities as they were read: in their order, each with its JSON.
@@ -240,7 +297,7 @@ func (s staState) read(ctx context.Context, set string, sel staSel, filter *staE
 }
 
 // staViews are what a topic sees of a write at one time: every entity the write
-// may change that the path structure admits, which tells whether an entity exists,
+// may change, those in its window alone when it states one, that the path structure admits, which tells whether an entity exists,
 // and those of them the topic selects.
 type staViews struct{ all, own staSeen }
 
@@ -310,12 +367,13 @@ func staNotices(t staTopic, before, after staViews) (out []staNotice) {
 		return nil
 	}
 	for _, id := range before.own.ids {
-		if after.all.held[id] == nil {
+		// An entity in neither is out of the window of the write, which leaves it
+		if before.all.held[id] != nil && after.all.held[id] == nil {
 			out = append(out, staNotice{"delete", before.own.held[id]})
 		}
 	}
 	for _, id := range after.own.ids {
-		if before.all.held[id] == nil {
+		if before.all.held[id] == nil && after.all.held[id] != nil {
 			out = append(out, staNotice{"create", after.own.held[id]})
 		} else if before.all.text[id] != after.all.text[id] {
 			out = append(out, staNotice{"update", after.own.held[id]})

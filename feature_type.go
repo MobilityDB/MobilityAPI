@@ -97,11 +97,12 @@ func collectionType(ctx context.Context, cid string) string {
 // where the type has one to set. A type with none (a cell, whose grid fixes
 // its reference system, or a network point, whose ways table does) is read
 // as MF-JSON states it, and the caller drops the SRID, its last argument,
-// as the second answer says.
+// as the second answer says. The SRID is cast to the integer setSRID takes:
+// DuckDB binds an integer of Go as a BIGINT, for which it has no setSRID.
 func tripReader(typ string, mf, srid int) (string, bool) {
 	read := typ + "FromMFJSON($" + itoa(mf) + ")"
 	if typeHas(typ, "setSRID") {
-		return "setSRID(" + read + ", $" + itoa(srid) + ")", true
+		return "setSRID(" + read + ", CAST($" + itoa(srid) + " AS integer))", true
 	}
 	return read, false
 }

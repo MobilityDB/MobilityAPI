@@ -93,7 +93,8 @@
     "path": "/collections/{cid}/bulk",
     "extension": true,
     "functions": [
-      "appendInstant"
+      "appendInstant",
+      "setSRID"
     ]
   },
   {

@@ -15,7 +15,11 @@
 #     own wording of the same error (PostgreSQL's ERROR and SQLSTATE, DuckDB's
 #     Invalid Input Error, Spark's FAILED_EXECUTE_UDF around the MEOS message).
 #
-#   python3 tools/compare_engines.py <base A> <base B> [<outdir>]
+#   python3 tools/compare_engines.py [--writes] <base A> <base B> [<outdir>]
+#
+# With --writes both tiers are also sent #WRITES, which create, replace, extend
+# and delete a feature of the fixture, and every answer is compared the same way.
+# The feature is deleted at the end, so the fixture holds what it held.
 #
 # Each request is one line, SAME or DIFF; the exit status is the number of DIFF
 # lines, so any difference fails the step. With an outdir, the two answers to a
@@ -53,11 +57,55 @@ REQUESTS = [
     "/collections/conformance/timeseries",
 ]
 
+ITEMS = "/collections/conformance/items"
 
-def fetch(url):
-    """(status, body) of a GET, an error status included, as #row reads a status."""
+
+def moving_point(datetimes, coordinates):
+    """A Feature whose temporal geometry is a linear MovingPoint, as #WRITES sends it."""
+    return {"type": "Feature", "id": 900001, "properties": {"name": "Written"},
+            "temporalGeometry": {"type": "MovingPoint", "interpolation": "Linear",
+                                 "datetimes": datetimes, "coordinates": coordinates}}
+
+
+def observation(id, position, t):
+    """A FeatureCollection of one position, the body the bulk ingest takes."""
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": id, "properties": {"t": t},
+         "geometry": {"type": "Point", "coordinates": position}}]}
+
+
+# The requests that write a feature, each followed by the reading of what it wrote:
+# (method, path, body).
+WRITES = [
+    ("POST", ITEMS, moving_point(["2026-01-02T10:00:00Z", "2026-01-02T10:10:00Z"],
+                                 [[575000, 6220000], [576000, 6220500]])),
+    ("GET", ITEMS + "/900001", None),
+    ("PUT", ITEMS + "/900001", moving_point(["2026-01-02T11:00:00Z", "2026-01-02T11:10:00Z"],
+                                            [[575500, 6220100], [576500, 6220600]])),
+    ("GET", ITEMS + "/900001", None),
+    ("POST", ITEMS + "/900001/tgsequence",
+     moving_point(["2026-01-02T12:00:00Z", "2026-01-02T12:10:00Z"],
+                  [[577000, 6220700], [577500, 6220900]])["temporalGeometry"]),
+    ("GET", ITEMS + "/900001/tgsequence", None),
+    ("POST", "/collections/conformance/bulk",
+     observation(900001, [578000, 6221000], "2026-01-02T13:00:00Z")),
+    ("GET", ITEMS + "/900001/tgsequence", None),
+    ("DELETE", ITEMS + "/900001", None),
+    ("GET", ITEMS + "/900001", None),
+    ("POST", "/collections/conformance/bulk",
+     observation(900002, [578000, 6221000], "2026-01-02T13:00:00Z")),
+    ("GET", ITEMS + "/900002", None),
+    ("DELETE", ITEMS + "/900002", None),
+    ("GET", ITEMS, None),
+]
+
+
+def fetch(url, method="GET", body=None):
+    """(status, body) of a request, an error status included, as #row reads a status."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data, {"Content-Type": "application/json"}, method=method)
     try:
-        with urllib.request.urlopen(url, timeout=120) as r:
+        with urllib.request.urlopen(request, timeout=120) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -84,31 +132,35 @@ def document(body):
 
 
 def main(argv):
-    """Compare the answers of two tiers to #REQUESTS through #fetch and #document."""
+    """Compare the answers of two tiers to #REQUESTS and #WRITES through #fetch and #document."""
+    requests = [("GET", path, None) for path in REQUESTS]
+    if "--writes" in argv:
+        argv = [a for a in argv if a != "--writes"]
+        requests += WRITES
     if len(argv) not in (3, 4):
-        sys.stderr.write("usage: compare_engines.py <base A> <base B> [<outdir>]\n")
+        sys.stderr.write("usage: compare_engines.py [--writes] <base A> <base B> [<outdir>]\n")
         return 2
     a, b = argv[1].rstrip("/"), argv[2].rstrip("/")
     out = argv[3] if len(argv) == 4 else None
     if out:
         os.makedirs(out, exist_ok=True)
     differ = 0
-    for path in REQUESTS:
-        sa, ba = fetch(a + path)
-        sb, bb = fetch(b + path)
+    for n, (method, path, body) in enumerate(requests):
+        sa, ba = fetch(a + path, method, body)
+        sb, bb = fetch(b + path, method, body)
         da, db = document(ba), document(bb)
         if sa == sb and (sa >= 400 or da == db):
-            print(f"SAME {sa} {path}")
+            print(f"SAME {sa} {method} {path}")
             continue
         differ += 1
-        print(f"DIFF {sa}/{sb} {path}")
+        print(f"DIFF {sa}/{sb} {method} {path}")
         if out:
             ta = json.dumps(da, sort_keys=True, indent=1).splitlines()
             tb = json.dumps(db, sort_keys=True, indent=1).splitlines()
-            name = "".join(c if c.isalnum() else "_" for c in path)
+            name = f"{n:02}" + "".join(c if c.isalnum() else "_" for c in path)
             with open(os.path.join(out, name + ".diff"), "w") as f:
                 f.write("\n".join(difflib.unified_diff(ta, tb, a + path, b + path, lineterm="")))
-    print(f"{len(REQUESTS) - differ} same, {differ} differ")
+    print(f"{len(requests) - differ} same, {differ} differ")
     return differ
 
 

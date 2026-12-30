@@ -321,10 +321,13 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 		return nil, nil
 	}
 	typ, w, columns := "CASE", staProperties(sel), staColumns(ctx)
-	interpolation := "CASE"
+	interpolation, first, last := "CASE", "CASE", "CASE"
 	var held, values []string
 	for _, c := range columns {
 		interpolation += " WHEN " + c.col + " IS NOT NULL THEN " + staInterpolation(c.col)
+		from, to := staPeriod(c.col)
+		first += " WHEN " + c.col + " IS NOT NULL THEN " + from
+		last += " WHEN " + c.col + " IS NOT NULL THEN " + to
 		values = append(values, c.col)
 		typ += " WHEN " + c.col + " IS NOT NULL THEN '" + c.typ + "'"
 		held = append(held, c.col+" IS NOT NULL")
@@ -332,7 +335,7 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 	if held == nil {
 		return nil, nil
 	}
-	interpolation += " END"
+	interpolation, first, last = interpolation+" END", first+" END", last+" END"
 	w.conds = append(w.conds, "("+strings.Join(held, " OR ")+")")
 	component := "CASE typ"
 	for _, c := range columns {
@@ -345,10 +348,12 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 		rows: "SELECT cid, fid, name, uom, description, " + typ + " ELSE '' END AS typ, " +
 			strings.Join(values, ", ") + " FROM mf_tproperty" + w.String(),
 		args: w.args, keys: []string{"cid", "fid", "name"},
-		project: "cid, fid, name, coalesce(uom,''), coalesce(description,''), typ, " + interpolation, id: id,
+		project: "cid, fid, name, coalesce(uom,''), coalesce(description,''), typ, " + interpolation + ", CAST(" + first + " AS text), CAST(" + last + " AS text)", id: id,
 		attrs: map[string]string{"id": staText(id), "name": staText("name"), "description": staText("description"),
-			"interpolation": staText(interpolation),
-			"properties":    "CASE WHEN NOT " + quantity + " AND " + unit + " <> '' THEN jsonb_build_object('unitOfMeasure', uom) END",
+			"interpolation":        staText(interpolation),
+			"phenomenonTime":       "jsonb_build_object('start', " + staStamp(first) + ", 'end', " + staStamp(last) + ")",
+			"phenomenonTime/start": first, "phenomenonTime/end": last,
+			"properties": "CASE WHEN NOT " + quantity + " AND " + unit + " <> '' THEN jsonb_build_object('unitOfMeasure', uom) END",
 			"resultType": "jsonb_build_object('type', " + component + ", 'label', name, 'definition', " +
 				staDefinition("cid || ':' || name") + ") || CASE WHEN " + quantity + " THEN jsonb_build_object('uom', CASE " +
 				"WHEN " + unit + " = '' THEN jsonb_build_object('href', " + staLit(staUnit("")["href"]) + ") " +
@@ -356,8 +361,9 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 				"ELSE jsonb_build_object('href', uom) END) ELSE '{}' END"},
 		scan: func(rows Rows) (staEntity, error) {
 			var cid, name, uom, desc, typ, interpolation string
+			var first, last *string
 			var fid int64
-			if err := rows.Scan(&cid, &fid, &name, &uom, &desc, &typ, &interpolation); err != nil {
+			if err := rows.Scan(&cid, &fid, &name, &uom, &desc, &typ, &interpolation, &first, &last); err != nil {
 				return nil, err
 			}
 			component := staResults[temporalTypeByName[typ].Base]
@@ -371,6 +377,9 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 				result = append(result, staAttr{"uom", staUnit(uom)})
 			}
 			members = append(members, staAttr{"resultType", result})
+			if first != nil && last != nil {
+				members = append(members, staAttr{"phenomenonTime", map[string]string{"start": rfc3339(*first), "end": rfc3339(*last)}})
+			}
 			// A Count carries no unit, so one the store states is kept beside it
 			if component != "Quantity" && uom != "" {
 				members = append(members, staAttr{"properties", map[string]string{"unitOfMeasure": uom}})

@@ -29,7 +29,8 @@ var staEdmTypes = map[string]string{
 	"IANA-MediaType": "Edm.String",
 	"Geometry":       "Edm.Geometry",
 	"TM_Instant":     "Edm.DateTimeOffset",
-	"TM_Period":      staNamespace + ".TM_Interval",
+	"TM_Interval":    staNamespace + ".TM_Interval",
+	"TM_Period":      staNamespace + ".TM_Period",
 	"TM_Object":      staNamespace + ".TM_Object",
 	"JSON_Object":    staNamespace + ".Object",
 }
@@ -52,6 +53,8 @@ func staMetadata() map[string]any {
 	schema := map[string]any{
 		"Object":      map[string]any{"$Kind": "ComplexType", "$OpenType": true},
 		"TM_Interval": map[string]any{"$Kind": "ComplexType", "start": instant, "end": instant},
+		"TM_Period": map[string]any{"$Kind": "ComplexType", "start": instant, "end": instant,
+			"@Core.Description": "The extent of a set of times, from the first to the last, both inclusive"},
 		"TM_Object": map[string]any{"$Kind": "ComplexType", "start": instant,
 			"end": map[string]any{"$Type": "Edm.DateTimeOffset", "$Nullable": true}},
 	}

@@ -140,6 +140,14 @@ func staInterpolation(value string) string {
 	return "CASE WHEN interp(" + value + ") IN ('Step', 'Linear') THEN interp(" + value + ") ELSE 'Discrete' END"
 }
 
+// staPeriod is the SQL of the first and of the last timestamp a temporal value
+// states, read from its span, whose bounds they are unless it excludes them.
+func staPeriod(value string) (first, last string) {
+	span := "timeSpan(" + value + ")"
+	return "CASE WHEN lowerInc(" + span + ") THEN lower(" + span + ") ELSE startTimestamp(" + staObserved(value) + ") END",
+		"CASE WHEN upperInc(" + span + ") THEN upper(" + span + ") ELSE endTimestamp(" + staObserved(value) + ") END"
+}
+
 // staRelation is a navigation attribute of an entity type: the entity set it
 // leads to, whether it leads to several entities, and whether to at least one.
 type staRelation struct {

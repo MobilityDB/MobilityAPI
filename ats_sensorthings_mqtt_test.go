@@ -555,7 +555,8 @@ func TestLiveSensorThingsPubSubExpand(t *testing.T) {
 
 // A.16: a notification under $filter is of an entity that matches it, and there is
 // one of each that does, as #staFilters has it of a read. The number of each write
-// is due by the values #staTrials writes.
+// is due by the values #staTrials writes. Values written to a Datastream change its
+// time, and so the Datastream.
 func TestLiveSensorThingsPubSubFilter(t *testing.T) {
 	const by = "?$filter="
 	counts := map[string]map[string]int{
@@ -564,8 +565,10 @@ func TestLiveSensorThingsPubSubFilter(t *testing.T) {
 		staTopicRoot + "Observations" + by + "result gt 10": {"properties": 1, "more values": 1, "a value deleted": 1,
 			"the collection deleted": 1},
 		staTopicRoot + "Observations" + by + "Datastream/Thing/name eq 'Two'": {"a shared property": 1, "values of another": 2, "a feature deleted": 3},
-		staTopicRoot + "Datastreams" + by + "startswith(name,'st')":           {"properties": 1, "a property deleted": 1},
-		staTopicRoot + "Sensors" + by + "name eq 'Renamed'":                   {"the collection renamed": 1, "the collection deleted": 1},
+		staTopicRoot + "Datastreams" + by + "phenomenonTime/end ge 2026-01-02T01:00:00Z": {"values of another": 1, "more values": 1,
+			"values that go on as the last ones": 1, "a value deleted": 1, "a feature deleted": 1, "the collection deleted": 1},
+		staTopicRoot + "Datastreams" + by + "startswith(name,'st')": {"properties": 1, "a property deleted": 1},
+		staTopicRoot + "Sensors" + by + "name eq 'Renamed'":         {"the collection renamed": 1, "the collection deleted": 1},
 		staTopicRoot + "Things('" + staTrial + ":1')/HistoricalLocations" + by + "time ge 2026-01-02T00:00:00Z": {
 			"more positions": 2, "positions deleted": 2, "a feature replaced": 1, "the collection deleted": 1},
 	}

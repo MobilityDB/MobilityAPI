@@ -54,6 +54,13 @@ func staTimed(path []string) bool {
 		(len(path) == 1 || len(path) == 2 && path[1] == "start")
 }
 
+// staPeriodic reports whether a path of a set leads to a period, or to the start
+// or the end of one: the time of a Datastream is that of all its Observations.
+func staPeriodic(set string, path []string) bool {
+	return set == "Datastreams" && path[0] == "phenomenonTime" &&
+		(len(path) == 1 || len(path) == 2 && (path[1] == "start" || path[1] == "end"))
+}
+
 func staKinds(set string, path []string) []string {
 	for len(path) > 1 {
 		r, ok := staRelationNamed(set, path[0])
@@ -63,6 +70,9 @@ func staKinds(set string, path []string) []string {
 		set, path = r.target, path[1:]
 	}
 	switch {
+	case staPeriodic(set, path):
+		// A period orders by its start and then by its end
+		return []string{"timestamptz", "timestamptz"}[len(path)-1:]
 	case staTimed(path):
 		return []string{"timestamptz"}
 	case len(path) == 1 && path[0] == "result":
@@ -142,6 +152,12 @@ func (q *staSQL) used(sql string) (string, []any) {
 // attribute its entities do not state.
 func (q *staSQL) values(p staPart, set string, path []string) (out []string) {
 	kinds, x := staKinds(set, path), p.attrs[path[0]]
+	if x != "" && staPeriodic(set, path) {
+		if len(path) == 2 {
+			return []string{p.attrs[path[0]+"/"+path[1]]}
+		}
+		return []string{p.attrs[path[0]+"/start"], p.attrs[path[0]+"/end"]}
+	}
 	if len(kinds) == 2 && x != "" {
 		return []string{p.attrs["result#"], "CASE WHEN " + p.attrs["result#"] + " IS NULL THEN " + x + " END"}
 	}

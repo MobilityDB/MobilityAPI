@@ -35,6 +35,10 @@ const standardURL = "https://docs.ogc.org/is/23-019/23-019.html"
 // Thing to its Location entities Locations.
 var corrections = map[string]string{"Thing/Location": "Locations"}
 
+// dataTypes are the data types the list of clause 9 states otherwise than a table:
+// the validTime of an Observation is a TM_Interval, whose end is not part of it.
+var dataTypes = map[string]string{"Observation/validTime": "TM_Interval"}
+
 // plurals are the entity sets whose name is not that of the type and an s.
 var plurals = map[string]string{"ObservedProperty": "ObservedProperties"}
 
@@ -116,6 +120,9 @@ func parse(doc string) ([]*entityType, error) {
 			if attrs != nil {
 				if many {
 					return nil, fmt.Errorf("%s: the attribute %s is repeated", caption, field)
+				}
+				if c, ok := dataTypes[name+"/"+field]; ok {
+					typ = c
 				}
 				e.attributes = append(e.attributes, attribute{field, typ, required})
 				continue

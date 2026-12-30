@@ -706,6 +706,7 @@
       "interp",
       "setSRID",
       "startValue",
+      "timeSpan",
       "timestamps",
       "transform"
     ]

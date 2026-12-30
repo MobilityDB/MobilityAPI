@@ -133,6 +133,15 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 	// its source instant's timestamp and the job's watermark.
 	go func() {
 		defer close(h.results)
+		// The exit of the job is the end of the query, save when the query is
+		// cancelled, which kills the job
+		defer func() {
+			if err := cmd.Wait(); err != nil && ctx.Err() == nil {
+				h.setStatus("failed")
+				return
+			}
+			h.setStatus("stopped")
+		}()
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {
 			v, event, ok := parseBridgeLine(sc.Text())
@@ -143,7 +152,6 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 			select {
 			case from = <-ts:
 			case <-ctx.Done():
-				h.setStatus("stopped")
 				return
 			}
 			ev := Event{"datetime": from.t, "value": v, "property": spec.Pname, "operation": spec.Op}
@@ -151,11 +159,9 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 			select {
 			case h.results <- ev:
 			case <-ctx.Done():
-				h.setStatus("stopped")
 				return
 			}
 		}
-		h.setStatus("stopped")
 	}()
 
 	return h, nil

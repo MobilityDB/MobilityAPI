@@ -3,9 +3,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -70,7 +72,27 @@ func staKinds(set string, path []string) []string {
 }
 
 // staSQL gathers a statement and its arguments out of parts that number their own.
-type staSQL struct{ args []any }
+// whole asks #relation for the columns each entity is read from too, which it
+// answers after the lead ones when the entities come from one part.
+type staSQL struct {
+	args  []any
+	whole bool
+	lead  int
+}
+
+// staTail are rows whose first lead columns are not read.
+type staTail struct {
+	Rows
+	lead int
+}
+
+func (r staTail) Scan(dest ...any) error {
+	all := make([]any, r.lead, r.lead+len(dest))
+	for i := range all {
+		all[i] = new(any)
+	}
+	return r.Rows.Scan(append(all, dest...)...)
+}
 
 var staMark = regexp.MustCompile(`\$[0-9]+`)
 
@@ -82,7 +104,12 @@ func (q *staSQL) arg(v any) string {
 func (q *staSQL) rows(p staPart) string {
 	from := len(q.args)
 	q.args = append(q.args, p.args...)
-	return staMark.ReplaceAllStringFunc(p.rows, func(m string) string {
+	return staShift(p.rows, from)
+}
+
+// staShift numbers the arguments of a statement after the first from ones.
+func staShift(sql string, from int) string {
+	return staMark.ReplaceAllStringFunc(sql, func(m string) string {
 		n := 0
 		fmt.Sscanf(m, "$%d", &n)
 		return "$" + itoa(from+n)
@@ -133,6 +160,12 @@ func (q *staSQL) values(p staPart, set string, path []string) (out []string) {
 	return []string{"NULLIF(" + x + ", CAST('null' AS jsonb))"}
 }
 
+// staTwin reports whether the entities a relation of a set leads to are the rows
+// of the set themselves: a HistoricalLocation and its Location are one instant.
+func staTwin(set, relation string) bool {
+	return set == "HistoricalLocations" && relation == "Locations" || set == "Locations" && relation == "HistoricalLocations"
+}
+
 // relation is the SQL relation of a selection of a set: the part and the
 // identifier of each entity, what a related entity is joined by, and in the
 // columns v0_0, v0_1, v1_0 what each path orders by.
@@ -141,10 +174,21 @@ func (q *staSQL) relation(ctx context.Context, name string, set staSet, sel staS
 	if err != nil {
 		return "", nil, err
 	}
+	whole := q.whole && len(parts) == 1
+	q.whole = false
 	related := make([]bool, len(paths))
 	for i, path := range paths {
 		if _, ok := staRelationNamed(name, path[0]); ok && len(path) > 1 {
 			related[i] = true
+		}
+	}
+	twins := map[string][]staPart{}
+	for i, path := range paths {
+		if related[i] && staTwin(name, path[0]) {
+			related[i] = false
+			if twins[path[0]], err = staSets[path[0]].parts(ctx, sel); err != nil {
+				return "", nil, err
+			}
 		}
 	}
 	var each []string
@@ -164,12 +208,22 @@ func (q *staSQL) relation(ctx context.Context, name string, set staSet, sel staS
 		}
 		for i, path := range paths {
 			if !related[i] {
-				for j, x := range q.values(p, name, path) {
+				of, set, path := p, name, path
+				if twin := twins[path[0]]; twin != nil {
+					of, set, path = twin[n], path[0], path[1:]
+				}
+				for j, x := range q.values(of, set, path) {
 					cols = append(cols, x+" AS v"+itoa(i)+"_"+itoa(j))
 				}
 			}
 		}
-		each = append(each, "SELECT "+strings.Join(cols, ", ")+" FROM ("+q.rows(p)+") r")
+		from, chosen := "("+q.rows(p)+") r", strings.Join(cols, ", ")
+		if whole {
+			q.lead = len(cols)
+			from += " CROSS JOIN LATERAL (SELECT " + chosen + ") l CROSS JOIN LATERAL (SELECT " + p.project + ") p"
+			chosen = "l.*, p.*"
+		}
+		each = append(each, "SELECT "+chosen+" FROM "+from)
 	}
 	if each == nil {
 		cols := "0 AS part, '' AS eid, '' AS kcid, CAST(0 AS bigint) AS kfid, '' AS kname, CAST(NULL AS timestamptz) AS kt"
@@ -217,8 +271,15 @@ func (o staOptions) ordered() bool { return o.order != nil || o.distinct || o.fi
 // order, and its parts. One entity stands for all those of the same distinct
 // values, which are those of the entities the filter keeps.
 func (o staOptions) sorted(ctx context.Context, q *staSQL, name string, set staSet, sel staSel) (sql, order string, parts []staPart, err error) {
+	// The relations a condition reads are compiled first, for their conditions alone
+	whole := q.whole
+	q.whole = false
 	own := &staScope{set: name, alias: "f", sel: sel}
 	c := &staCompiler{ctx: ctx, q: q, own: own, vars: map[string]*staScope{}}
+	if o.filter != nil {
+		sel.window = c.window(*o.filter, name)
+		own.sel = sel
+	}
 	cols, cond := "f.*", ""
 	var by, chosen []string
 	for i, x := range o.order {
@@ -247,12 +308,26 @@ func (o staOptions) sorted(ctx context.Context, q *staSQL, name string, set staS
 		}
 		cond = " WHERE " + cond
 	}
+	// An order or distinct adds columns after those of the entities, a relation
+	// joins others to them, and a location is written for the rows of a page alone
+	q.whole = whole && o.order == nil && !o.distinct && !slices.ContainsFunc(own.paths, func(path []string) bool {
+		_, related := staRelationNamed(name, path[0])
+		return related || path[len(path)-1] == "location"
+	})
 	sql, parts, err = q.relation(ctx, name, set, sel, own.paths)
 	const keys = "part, kcid, kfid, kname, kt"
 	if o.distinct {
 		on := strings.Join(chosen, ", ")
 		cols = "DISTINCT ON (" + on + ") " + cols
 		cond += " ORDER BY " + on + ", " + keys
+	}
+	for _, path := range own.paths {
+		if path[len(path)-1] == "location" {
+			// OFFSET keeps the relation apart, so that a location is written once for
+			// each row, however often a condition names it
+			sql += " OFFSET 0"
+			break
+		}
 	}
 	return "SELECT " + cols + " FROM (" + sql + ") f" + cond, strings.Join(append(by, keys), ", "), parts, err
 }
@@ -275,12 +350,12 @@ func (o staOptions) counted(ctx context.Context, name string, set staSet, sel st
 
 // read reads a page of a selection in the order the options ask for. Under
 // $filter, $orderby or distinct the database answers which entities the page holds, and
-// each part then reads its own.
+// each part then reads its own, unless the one statement answers them (#staSQL).
 func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSel, page staPage, emit staEmit) error {
 	if !o.ordered() {
 		return staReadPage(ctx, set, sel, page, emit)
 	}
-	q := &staSQL{}
+	q := &staSQL{whole: true}
 	sql, order, parts, err := o.sorted(ctx, q, name, set, sel)
 	if err != nil {
 		return err
@@ -288,7 +363,27 @@ func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSe
 	var ids []string
 	chosen := make([][]staSel, len(parts))
 	sql, args := q.used(sql)
-	err = staEach(ctx, "SELECT part, eid FROM ("+sql+") o ORDER BY "+order+" LIMIT "+itoa(page.limit)+" OFFSET "+itoa(page.skip), args,
+	from := " FROM (" + sql + ") o ORDER BY " + order + " LIMIT " + itoa(page.limit) + " OFFSET " + itoa(page.skip)
+	if q.lead > 0 {
+		var page []staEntity
+		err := staEach(ctx, "SELECT *"+from, args, func(rows Rows) error {
+			e, err := parts[0].scan(staTail{rows, q.lead})
+			if err == nil && e != nil {
+				page = append(page, e)
+			}
+			return err
+		})
+		if err != nil {
+			return staFault(err)
+		}
+		for _, e := range page {
+			if err := emit(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	err = staEach(ctx, "SELECT part, eid"+from, args,
 		func(rows Rows) error {
 			var part int
 			var id string
@@ -333,13 +428,21 @@ func (o staOptions) read(ctx context.Context, name string, set staSet, sel staSe
 	return nil
 }
 
+// staDistinct are the values of a list, each once.
+func staDistinct[T cmp.Ordered](list []T) []T {
+	list = slices.Clone(list)
+	slices.Sort(list)
+	return slices.Compact(list)
+}
+
 // among is the SQL that reads the rows of a part the keys select. Each key is
-// stated alone beside the whole, as #statement states the first.
+// stated alone beside the whole, as #statement states the first, by its distinct
+// values, since the planner weighs every value of a list.
 func (p staPart) among(sels []staSel) (string, []any) {
 	w := staWhere{args: append([]any{}, p.args...)}
 	var sets []string
 	for _, k := range p.keys {
-		var v any
+		var v, distinct any
 		typ := "text"
 		switch k {
 		case "id", "fid":
@@ -347,7 +450,7 @@ func (p staPart) among(sels []staSel) (string, []any) {
 			for i, s := range sels {
 				fids[i] = *s.fid
 			}
-			v, typ = fids, "bigint"
+			v, distinct, typ = fids, staDistinct(fids), "bigint"
 		default:
 			texts := make([]string, len(sels))
 			for i, s := range sels {
@@ -360,14 +463,15 @@ func (p staPart) among(sels []staSel) (string, []any) {
 					texts[i] = s.at
 				}
 			}
-			v = texts
+			v, distinct = texts, staDistinct(texts)
 		}
 		w.args = append(w.args, v)
 		set := "CAST($" + itoa(len(w.args)) + " AS " + typ + "[])"
 		if k == "t" {
 			set = "CAST(" + set + " AS timestamptz[])"
 		} else {
-			w.conds = append(w.conds, k+" = ANY("+set+")")
+			w.args = append(w.args, distinct)
+			w.conds = append(w.conds, k+" = ANY(CAST($"+itoa(len(w.args))+" AS "+typ+"[]))")
 		}
 		sets = append(sets, set)
 	}

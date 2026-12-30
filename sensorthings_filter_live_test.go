@@ -105,6 +105,8 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 		{"Observations", "Datastream", "phenomenonTime eq Datastream/phenomenonTime/end", func(e entity) bool {
 			return start(e).Equal(end(e["Datastream"].(entity)))
 		}},
+		{"Observations", "", "interruptedAfter eq true", func(e entity) bool { return e["interruptedAfter"] == true }},
+		{"HistoricalLocations", "", "interruptedAfter ne true", func(e entity) bool { return e["interruptedAfter"] == nil }},
 		{"Datastreams", "", "properties eq null", func(e entity) bool { return e["properties"] == nil }},
 		{"Datastreams", "", "properties/unitOfMeasure ne 'x'", func(entity) bool { return true }},
 		{"Datastreams", "Sensor", "Sensor/id eq 'conformance' and contains(description, 'ground')", func(e entity) bool {

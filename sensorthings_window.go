@@ -27,7 +27,10 @@ func (w *staWindow) and(v *staWindow) *staWindow {
 	return &staWindow{append(append([]staBound{}, w.times...), v.times...), append(append([]staTerm{}, w.places...), v.places...)}
 }
 
-// staBound is a timestamp that others compare to as op states.
+// staBound is a timestamp that others compare to as op states: a comparison of
+// $filter, or from, which the last instant before it meets too. A sequence that
+// excludes its bound states that timestamp and no instant at it, so from reaches
+// the second timestamp before it.
 type staBound struct {
 	op string
 	at staTerm
@@ -131,6 +134,10 @@ func staObservedIn(value, typ string, window *staWindow, w *staWhere) string {
 		from := w.term(bound.at)
 		to := from
 		switch bound.op {
+		case "from":
+			from = "coalesce((SELECT t FROM unnest(timestamps(" + value + ")) AS t WHERE t < " + from + " ORDER BY t DESC OFFSET 1 LIMIT 1), " +
+				"least(" + from + ", startTimestamp(" + value + ")))"
+			to = "greatest(" + from + ", endTimestamp(" + value + "))"
 		case "gt", "ge":
 			to = "greatest(" + from + ", endTimestamp(" + value + "))"
 		case "lt", "le":

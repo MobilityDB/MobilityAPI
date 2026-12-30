@@ -112,11 +112,16 @@ type staAttribute struct {
 }
 
 // staModel is the data model the service serves: the tables of the standard, as
-// tools/stamodel reads them (#staTables), and the attribute the service adds to
+// tools/stamodel reads them (#staTables), and the attributes the service adds to
 // them. OGC 23-019 does not say what holds between two HistoricalLocations of a
 // Thing or two Observations of a Datastream, so each states the interpolation of
-// the temporal value it is read from, by the names of OGC Moving Features.
+// the temporal value it is read from, by the names of OGC Moving Features, and
+// each instant whether that is interrupted before the next one (#staInterruptions).
 var staModel = func() []staEntityType {
+	interrupted := map[string]string{
+		"HistoricalLocations": "Whether the path of the Thing is interrupted between this HistoricalLocation and the next one",
+		"Observations":        "Whether the values of the Datastream are interrupted between this Observation and the next one",
+	}
 	between := map[string]string{
 		"Things":      "What holds between two HistoricalLocations of the Thing",
 		"Datastreams": "What holds between two Observations of the Datastream",
@@ -128,6 +133,11 @@ var staModel = func() []staEntityType {
 				staAttribute{name: "interpolation", typ: "String", meaning: meaning +
 					": nothing (Discrete), the value of the earlier (Step) or a value linear in time (Linear), " +
 					"as OGC Moving Features defines them; Discrete when absent"})
+		}
+		if meaning := interrupted[e.set]; meaning != "" {
+			model[i].attributes = append(append([]staAttribute(nil), e.attributes...),
+				staAttribute{name: "interruptedAfter", typ: "Boolean", meaning: meaning +
+					", so that nothing is interpolated from one to the other, as between two sequences of OGC Moving Features; false when absent"})
 		}
 	}
 	return model
@@ -146,6 +156,25 @@ func staPeriod(value string) (first, last string) {
 	span := "timeSpan(" + value + ")"
 	return "CASE WHEN lowerInc(" + span + ") THEN lower(" + span + ") ELSE startTimestamp(" + staObserved(value) + ") END",
 		"CASE WHEN upperInc(" + span + ") THEN upper(" + span + ") ELSE endTimestamp(" + staObserved(value) + ") END"
+}
+
+// staWhole joins to each row the temporal value of a column, as whole, and the
+// timestamps after which it is interrupted, as ends (#staInterruptions). An array
+// holds its elements uncompressed, so the functions over whole share one reading of
+// what is stored, and the join lets a page read the rows of its features alone.
+func staWhole(column string) string {
+	return " CROSS JOIN LATERAL (SELECT whole, " + staInterruptions("whole") + " AS ends FROM (SELECT (ARRAY[" + column +
+		"])[1] AS whole OFFSET 0) w OFFSET 0) v"
+}
+
+// staInterruptions is the SQL of the timestamps after which a temporal value is
+// interrupted, an array: of each of its sequences but the last the last timestamp
+// it states, which is the one before its bound when it excludes that. It is null
+// for a value of one sequence, and for a discrete one, which interpolates nothing.
+func staInterruptions(value string) string {
+	return "CASE WHEN interp(" + value + ") IN ('Step', 'Linear') THEN CASE WHEN numSequences(" + value + ") > 1 THEN " +
+		"(SELECT array_agg(CASE WHEN upperInc(s) THEN endTimestamp(s) ELSE timestampN(s, numTimestamps(s) - 1) END) " +
+		"FROM unnest((sequences(" + value + "))[:numSequences(" + value + ") - 1]) AS s) END END"
 }
 
 // staRelation is a navigation attribute of an entity type: the entity set it

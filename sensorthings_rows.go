@@ -203,12 +203,12 @@ func staPositions(ctx context.Context, sel staSel,
 		if !ok {
 			return staPart{}, false
 		}
-		instants := "endInstant(" + staObserved("trip") + ")"
+		instants := "endInstant(" + staObserved("whole") + ")"
 		if !sel.last {
-			instants = "unnest(instants(" + staObservedIn("trip", c.typ, sel.window, w) + "))"
+			instants = "unnest(instants(" + staObservedIn("whole", c.typ, sel.window, w) + "))"
 		}
-		rows := "SELECT " + featCols(generic) + ", i, getTimestamp(i) AS t FROM (SELECT " + featCols(generic) + ", " +
-			instants + " AS i FROM " + ident(c.cid) + w.String() + ") s"
+		rows := "SELECT " + featCols(generic) + ", i, getTimestamp(i) AS t, ends FROM (SELECT " + featCols(generic) + ", ends, " +
+			instants + " AS i FROM " + ident(c.cid) + staWhole("trip") + w.String() + ") s"
 		at := &staWhere{args: w.args, conds: []string{"i IS NOT NULL"}}
 		if sel.at != "" {
 			at.add("getTimestamp(i)=CAST($ AS timestamptz)", sel.at)
@@ -244,19 +244,35 @@ func staLocations(ctx context.Context, sel staSel) ([]staPart, error) {
 	})
 }
 
+// staInterrupted is the SQL of whether the value of a row is interrupted after its
+// instant, and staInterruptedSQL of the attribute that states it, which
+// staUntilNext adds to those of an instant when it is.
+const (
+	staInterrupted    = "coalesce(t = ANY(ends), false)"
+	staInterruptedSQL = "CASE WHEN t = ANY(ends) THEN to_jsonb(true) END"
+)
+
+func staUntilNext(interrupted bool, members ...staAttr) []staAttr {
+	if interrupted {
+		members = append(members, staAttr{"interruptedAfter", true})
+	}
+	return members
+}
+
 // staHistoricalLocations are those instants, as HistoricalLocations.
 func staHistoricalLocations(ctx context.Context, sel staSel) ([]staPart, error) {
 	return staPositions(ctx, sel, func(c staCollection, _ bool, p *staPart, _, _ string) {
-		p.project = "id, CAST(t AS text)"
-		p.attrs["time"], p.attrs["time#"] = "t", "time"
+		p.project = "id, CAST(t AS text), " + staInterrupted
+		p.attrs["time"], p.attrs["time#"], p.attrs["interruptedAfter"] = "t", "time", staInterruptedSQL
 		p.scan = func(rows Rows) (staEntity, error) {
 			var fid int64
 			var at string
-			if err := rows.Scan(&fid, &at); err != nil {
+			var interrupted bool
+			if err := rows.Scan(&fid, &at, &interrupted); err != nil {
 				return nil, err
 			}
 			key, err := staInstantID(at)
-			return staNew("HistoricalLocations", staThingID(c.cid, fid)+":"+key, staAttr{"time", rfc3339(at)}), err
+			return staNew("HistoricalLocations", staThingID(c.cid, fid)+":"+key, staUntilNext(interrupted, staAttr{"time", rfc3339(at)})...), err
 		}
 	})
 }
@@ -405,8 +421,8 @@ func staObservations(ctx context.Context, sel staSel) ([]staPart, error) {
 	for _, c := range staColumns(ctx) {
 		conds := strings.Join(append([]string{c.col + " IS NOT NULL"}, w.conds[:stored]...), " AND ")
 		each = append(each, "SELECT cid, fid, name, '"+temporalTypeByName[c.typ].Base+"' AS base, getTimestamp(i) AS t, "+
-			"CAST(getValue(i) AS text) AS v FROM (SELECT cid, fid, name, unnest(instants("+staObservedIn(c.col, c.typ, sel.window, w)+")) AS i "+
-			"FROM mf_tproperty WHERE "+conds+") "+c.col+at.String())
+			"CAST(getValue(i) AS text) AS v, ends FROM (SELECT cid, fid, name, ends, unnest(instants("+staObservedIn("whole", c.typ, sel.window, w)+")) AS i "+
+			"FROM mf_tproperty"+staWhole(c.col)+" WHERE "+conds+") "+c.col+at.String())
 	}
 	if each == nil {
 		return nil, nil
@@ -415,19 +431,20 @@ func staObservations(ctx context.Context, sel staSel) ([]staPart, error) {
 	number := "CASE WHEN base IN ('int4', 'int8', 'float8') THEN CAST(v AS numeric) END"
 	return []staPart{{
 		id: id, attrs: map[string]string{"id": staText(id), "phenomenonTime": "t", "phenomenonTime#": "time", "result#": number,
-			"result": "CASE WHEN base = 'bool' THEN CAST(v AS jsonb) ELSE to_jsonb(v) END"},
+			"result": "CASE WHEN base = 'bool' THEN CAST(v AS jsonb) ELSE to_jsonb(v) END", "interruptedAfter": staInterruptedSQL},
 		rows: strings.Join(each, " UNION ALL "), args: w.args,
-		keys: []string{"cid", "fid", "name", "t"}, project: "cid, fid, name, base, CAST(t AS text), v",
+		keys: []string{"cid", "fid", "name", "t"}, project: "cid, fid, name, base, CAST(t AS text), v, " + staInterrupted,
 		scan: func(rows Rows) (staEntity, error) {
 			var cid, name, base, t, v string
 			var fid int64
-			if err := rows.Scan(&cid, &fid, &name, &base, &t, &v); err != nil {
+			var interrupted bool
+			if err := rows.Scan(&cid, &fid, &name, &base, &t, &v, &interrupted); err != nil {
 				return nil, err
 			}
 			key, err := staInstantID(t)
 			return staNew("Observations", staThingID(cid, fid)+":"+name+":"+key,
-				staAttr{"phenomenonTime", map[string]string{"start": rfc3339(t)}},
-				staAttr{"result", staResult(base, v)}), err
+				staUntilNext(interrupted, staAttr{"phenomenonTime", map[string]string{"start": rfc3339(t)}},
+					staAttr{"result", staResult(base, v)})...), err
 		}}}, nil
 }
 

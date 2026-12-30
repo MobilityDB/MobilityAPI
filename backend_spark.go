@@ -13,12 +13,15 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/apache/spark-connect-go/v35/spark/client/channel"
+	"github.com/apache/spark-connect-go/v35/spark/sparkerrors"
 	"github.com/apache/spark-connect-go/v35/spark/sql"
 	"github.com/apache/spark-connect-go/v35/spark/sql/types"
 	"golang.org/x/oauth2"
@@ -55,29 +58,98 @@ func (c sparkChannel) Build(context.Context) (*grpc.ClientConn, error) {
 	return grpc.NewClient(net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), opts...)
 }
 
+// sparkConnection is a #sparkChannel that is open already, over which each session
+// of #sparkBackend is built, so a session that replaces another opens no connection.
+type sparkConnection struct {
+	sparkChannel
+	conn *grpc.ClientConn
+}
+
+func (c sparkConnection) Build(context.Context) (*grpc.ClientConn, error) { return c.conn, nil }
+
 func openSpark(dsn string) (Backend, error) {
 	remote := "sc://" + strings.TrimPrefix(dsn, "spark://")
 	base, err := channel.NewBuilder(remote)
 	if err != nil {
 		return nil, err
 	}
-	s, err := sql.NewSessionBuilder().Remote(remote).
-		WithChannelBuilder(sparkChannel{base}).Build(context.Background())
+	conn, err := sparkChannel{base}.Build(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	b := &sparkBackend{s}
-	// The session in UTC, as #openBackend pins each PostgreSQL connection and
-	// #openDuck each DuckDB one: Spark writes the text of a timestamp in the zone
-	// of its session, without the offset (#utcTimestampText)
-	if _, err := b.Exec(context.Background(), "SET TIME ZONE 'UTC'"); err != nil {
-		s.Stop()
+	sessions := sql.NewSessionBuilder().Remote(remote).
+		WithChannelBuilder(sparkConnection{sparkChannel{base}, conn})
+	b := &sparkBackend{conn: conn, open: sessions.Build}
+	if _, err := b.session(context.Background(), nil); err != nil {
+		conn.Close()
 		return nil, err
 	}
 	return b, nil
 }
 
-type sparkBackend struct{ s sql.SparkSession }
+// sparkBackend runs every statement in one session of Spark Connect. Spark closes
+// a session nothing has used for an hour (spark.connect.session.manager.
+// defaultSessionTimeout), after which open builds the next one (#session).
+type sparkBackend struct {
+	conn *grpc.ClientConn
+	open func(context.Context) (sql.SparkSession, error)
+	mu   sync.Mutex
+	s    sql.SparkSession
+}
+
+// session answers the session of the backend, a new one when the session is the
+// one given as closed, which is nil before the first. Statements that meet the same
+// closed session at once open one session among them.
+func (b *sparkBackend) session(ctx context.Context, closed sql.SparkSession) (sql.SparkSession, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.s != closed {
+		return b.s, nil
+	}
+	s, err := b.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The session in UTC, as #openBackend pins each PostgreSQL connection and
+	// #openDuck each DuckDB one: Spark writes the text of a timestamp in the zone
+	// of its session, without the offset (#utcTimestampText)
+	if _, err := collectSpark(ctx, s, "SET TIME ZONE 'UTC'"); err != nil {
+		return nil, err
+	}
+	b.s = s
+	return s, nil
+}
+
+// run answers the rows of a statement. Spark refuses a statement of a session it
+// has closed before it runs it, so the statement runs once, in the next session.
+func (b *sparkBackend) run(ctx context.Context, q string) ([]types.Row, error) {
+	b.mu.Lock()
+	s := b.s
+	b.mu.Unlock()
+	rows, err := collectSpark(ctx, s, q)
+	if !sparkSessionClosed(err) {
+		return rows, err
+	}
+	if s, err = b.session(ctx, s); err != nil {
+		return nil, err
+	}
+	return collectSpark(ctx, s, q)
+}
+
+func collectSpark(ctx context.Context, s sql.SparkSession, q string) ([]types.Row, error) {
+	df, err := s.Sql(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return df.Collect(ctx)
+}
+
+// sparkSessionClosed reports whether Spark refused a statement as one of a session
+// it has closed.
+func sparkSessionClosed(err error) bool {
+	var refused *sparkerrors.SparkError
+	return errors.As(err, &refused) && refused.ErrorClass == "INVALID_HANDLE.SESSION_CLOSED"
+}
 
 // holdsOneFunctionPerName marks Spark as an engine of #oneFunctionPerName, so
 // #sqlFn calls a function the catalog renames for it by that name.
@@ -86,11 +158,7 @@ func (b *sparkBackend) holdsOneFunctionPerName() {}
 func (b *sparkBackend) prep(q string, a []any) string { return inlineParams(rewriteSparkSQL(q), a) }
 
 func (b *sparkBackend) Query(ctx context.Context, q string, a ...any) (Rows, error) {
-	df, err := b.s.Sql(ctx, b.prep(q, a))
-	if err != nil {
-		return nil, err
-	}
-	rs, err := df.Collect(ctx)
+	rs, err := b.run(ctx, b.prep(q, a))
 	if err != nil {
 		return nil, err
 	}
@@ -101,19 +169,15 @@ func (b *sparkBackend) QueryRow(ctx context.Context, q string, a ...any) Row {
 	return sparkRow{rows: rows, err: err}
 }
 func (b *sparkBackend) Exec(ctx context.Context, q string, a ...any) (int64, error) {
-	df, err := b.s.Sql(ctx, b.prep(q, a))
-	if err != nil {
-		return 0, err
-	}
-	_, err = df.Collect(ctx) // force execution
+	_, err := b.run(ctx, b.prep(q, a))
 	return 0, err
 }
 func (b *sparkBackend) Begin(ctx context.Context) (Tx, error) { return sparkTx{b}, nil }
 func (b *sparkBackend) Ping(ctx context.Context) error {
-	_, err := b.s.Sql(ctx, "SELECT 1")
+	_, err := b.run(ctx, "SELECT 1")
 	return err
 }
-func (b *sparkBackend) Close() { b.s.Stop() }
+func (b *sparkBackend) Close() { b.conn.Close() }
 
 // writesTimestampTextInUTC marks Spark as an engine of #utcTimestampText.
 func (b *sparkBackend) writesTimestampTextInUTC() {}

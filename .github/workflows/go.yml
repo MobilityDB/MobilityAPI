@@ -60,7 +60,7 @@ jobs:
       - name: Vet and build, spark backend
         run: |
           go vet -tags spark ./... && go build -tags spark ./...
-          go test -tags spark -run TestSparkChannelMessageSize -v .
+          go test -tags spark -run 'TestSparkChannelMessageSize|TestSparkSessionClosed' -v .
 
       # The MEOS-API catalog, derived here from the MobilityDB commit under test by
       # the action every binding in the ecosystem uses. It is never committed: it is

@@ -64,9 +64,9 @@ watermark never moves back, the tier adds to the times of a replay that starts
 again what places them after those of the passes before, and takes it off the
 watermark the job answers (`stream_watermark.go`).
 
-`go test -tags bridgejob -run TestBridgeJobWatermark .`, with `MFAPI_FLINK_CMD` and
-`MFAPI_KAFKA_CMD` set, checks that both jobs answer the values and the watermarks
-of the in-process engine.
+`go test -tags bridgejob -run TestBridgeJobWatermark .`, with `MFAPI_FLINK_CMD`,
+`MFAPI_KAFKA_CMD` and `MFAPI_NEBULA_CMD` set, checks that the three jobs answer the values
+and the watermarks of the in-process engine; it skips a job whose command is not set.
 
 Any engine that honours this contract (a Kafka Streams or Spark Structured
 Streaming job) plugs in through `MFAPI_FLINK_CMD` without a tier change.

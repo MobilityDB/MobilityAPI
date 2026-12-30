@@ -56,6 +56,7 @@ func (h *fakeHandle) Stop() error           { return nil }
 func TestEngineForRouting(t *testing.T) {
 	t.Setenv("MFAPI_FLINK_CMD", "/bin/echo flink-bridge")
 	t.Setenv("MFAPI_KAFKA_CMD", "/bin/echo kafka-bridge")
+	t.Setenv("MFAPI_NEBULA_CMD", "/bin/echo nebula-bridge")
 
 	fl, err := engineFor("flink")
 	if err != nil || fl.Name() != "flink" {
@@ -65,8 +66,12 @@ func TestEngineForRouting(t *testing.T) {
 	if err != nil || ka.Name() != "kafka" {
 		t.Fatalf("engineFor(kafka) = %v, %v; want a kafka engine", ka, err)
 	}
-	if fl == ka {
-		t.Fatal("flink and kafka resolved to the same engine instance")
+	ne, err := engineFor("nebula")
+	if err != nil || ne.Name() != "nebula" {
+		t.Fatalf("engineFor(nebula) = %v, %v; want a nebula engine", ne, err)
+	}
+	if fl == ka || fl == ne || ka == ne {
+		t.Fatal("two of flink, kafka and nebula resolved to the same engine instance")
 	}
 	if again, _ := engineFor("flink"); again != fl {
 		t.Fatal("engineFor(flink) is not cached (returned a new instance)")

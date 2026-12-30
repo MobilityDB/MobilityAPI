@@ -1,17 +1,18 @@
 // bridgeEngine is the cluster-engine realization of the StreamEngine seam shared
-// by every external streaming runtime (Flink, Kafka Streams, …): it runs each
+// by every external streaming runtime (Flink, Kafka Streams, Nebula, …): it runs each
 // continuous query as a job in that runtime and bridges the job's output back
 // into the control plane's SSE delivery. The control plane is unchanged —
 // register, lifecycle and SSE are identical to the in-process meos-local engine;
 // only the per-record execution moves to the runtime, where MEOS runs as a JMEOS
-// UDF (no SQL).
+// UDF (no SQL) or, in Nebula, as the functions of its queries.
 //
 // The engine is pure Go (it spawns the bridge job and pipes through it), so it
 // builds without cgo. The job command is configured by <RUNTIME>_CMD (the command
 // prefix; the operation and its scalar argument are appended) and <RUNTIME>_LIBPATH
 // (the libmeos path passed as LD_LIBRARY_PATH): MFAPI_FLINK_CMD/MFAPI_FLINK_LIBPATH
 // for Flink (MFAPI_STREAM_ENGINE=flink), MFAPI_KAFKA_CMD/MFAPI_KAFKA_LIBPATH for
-// Kafka Streams (MFAPI_STREAM_ENGINE=kafka).
+// Kafka Streams (MFAPI_STREAM_ENGINE=kafka), MFAPI_NEBULA_CMD/MFAPI_NEBULA_LIBPATH
+// for Nebula (MFAPI_STREAM_ENGINE=nebula).
 //
 // Each line of the job's stdin holds a float and its event time (#eventClock), in
 // microseconds since 1970; each line of its stdout holds the transformed float and
@@ -46,6 +47,10 @@ func newFlinkEngine() (StreamEngine, error) {
 
 func newKafkaEngine() (StreamEngine, error) {
 	return newBridgeEngine("kafka", "MFAPI_KAFKA_CMD", "MFAPI_KAFKA_LIBPATH")
+}
+
+func newNebulaEngine() (StreamEngine, error) {
+	return newBridgeEngine("nebula", "MFAPI_NEBULA_CMD", "MFAPI_NEBULA_LIBPATH")
 }
 
 type bridgeEngine struct {
@@ -157,7 +162,7 @@ func (e *bridgeEngine) Submit(ctx context.Context, spec QuerySpec, source <-chan
 }
 
 // bridgeHandle exposes the result channel and the live status of a query running
-// on a bridge-job runtime (Flink, Kafka Streams, …).
+// on a bridge-job runtime (Flink, Kafka Streams, Nebula, …).
 type bridgeHandle struct {
 	results chan Event
 	mu      sync.Mutex

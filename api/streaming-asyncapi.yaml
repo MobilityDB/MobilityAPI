@@ -71,7 +71,8 @@ channels:
       OGC class is claimed). A query registered with speed plays the positions
       on the clock of their timestamps, speed seconds in a second, sending
       every intervalMs the positions the clock has reached; without speed, one
-      position is sent every intervalMs.
+      position is sent every intervalMs. The events are the same on each stream
+      engine the query runs on (engine).
     parameters:
       cid: { description: collection id }
       queryId: { description: registered query id }

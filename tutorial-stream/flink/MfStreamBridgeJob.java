@@ -24,7 +24,8 @@ import java.util.ArrayDeque;
 // MobilityFlink's MeosStatelessMap wiring (per-thread MEOS init), and writes per
 // line to stdout the transformed float and the watermark of the stream, once the
 // watermark reaches the record. The control plane pairs each output with its
-// source instant's timestamp by order.
+// source instant's timestamp by order. With the operation "positions" a record is
+// the position of a feature, answered as the MF-JSON of a temporal point.
 // Args: <op> [arg].
 public class MfStreamBridgeJob {
 
@@ -41,7 +42,7 @@ public class MfStreamBridgeJob {
                 .<String>forGenerator(context -> new EachRecord())
                 .withTimestampAssigner((line, previous) -> eventTime(line)))
             .map(new MeosStatelessMap<String, String>(
-                (MeosStatelessMap.MeosCall<String, String>) (line) -> lift(op, arg, value(line))))
+                (MeosStatelessMap.MeosCall<String, String>) (line) -> answer(op, arg, line)))
             .returns(Types.STRING)
             .transform("with-watermark", Types.STRING, new WithWatermark());
         out.addSink(new StdoutSink());
@@ -49,9 +50,33 @@ public class MfStreamBridgeJob {
         env.execute("mf-stream-bridge");
     }
 
-    // The float of a line and its event time.
-    static String value(String line) { return line.trim().split(" ")[0]; }
-    static long eventTime(String line) { return Long.parseLong(line.trim().split(" ")[1]); }
+    // The record of a line and its event time, which follows the last space.
+    static String value(String line) { return line.substring(0, line.lastIndexOf(' ')); }
+    static long eventTime(String line) { return Long.parseLong(line.substring(line.lastIndexOf(' ') + 1)); }
+
+    // The answer to a line: the position of a feature, or a float transformed.
+    static String answer(String op, double arg, String line) {
+        return op.equals("positions") ? position(value(line), eventTime(line)) : lift(op, arg, value(line));
+    }
+
+    // The microseconds from 1970, where event times count from, to 2000, where the
+    // timestamps of MEOS do.
+    static final long MEOS_EPOCH = 946684800000000L;
+
+    // Build the position of a feature, its identifier, longitude, latitude and height if
+    // any, as a temporal point at its event time; return the identifier and the MF-JSON.
+    static String position(String record, long eventTime) {
+        String[] f = record.split(" ");
+        double x = Double.parseDouble(f[1]), y = Double.parseDouble(f[2]);
+        Pointer point = f.length > 3
+            ? GeneratedFunctions.geompoint_make3dz(4326, x, y, Double.parseDouble(f[3]))
+            : GeneratedFunctions.geompoint_make2d(4326, x, y);
+        Pointer t = GeneratedFunctions.tpointinst_make(point, eventTime - MEOS_EPOCH);
+        String mfjson = GeneratedFunctions.temporal_as_mfjson(t, 0, 0, 15, null);
+        GeneratedFunctions.meos_free(t);
+        GeneratedFunctions.meos_free(point);
+        return f[0] + " " + mfjson;
+    }
 
     // Apply one lifted operation to a single float, carried as a one-instant
     // tfloat at a fixed canonical time; return the transformed value.
@@ -126,7 +151,7 @@ public class MfStreamBridgeJob {
             BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
             String line;
             while (running && (line = r.readLine()) != null) {
-                if (!line.isEmpty()) ctx.collect(line);
+                if (!line.isBlank()) ctx.collect(line.trim());
             }
         }
         @Override public void cancel() { running = false; }

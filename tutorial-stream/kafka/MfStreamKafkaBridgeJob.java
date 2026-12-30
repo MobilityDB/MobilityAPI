@@ -24,7 +24,9 @@ import java.util.Properties;
 // instant's timestamp by order, exactly as it does for the Flink bridge job, so
 // the same tutorial drives either engine. The topology runs broker-free through
 // TopologyTestDriver (in-process, parallelism 1, ordered) — the same execution
-// the BerlinMOD Kafka Streams parity suite uses. Args: <op> [arg].
+// the BerlinMOD Kafka Streams parity suite uses. With the operation "positions" a
+// record is the position of a feature, answered as the MF-JSON of a temporal point.
+// Args: <op> [arg].
 public class MfStreamKafkaBridgeJob {
 
     static final String IN = "mf-stream-in";
@@ -43,7 +45,7 @@ public class MfStreamKafkaBridgeJob {
 
         StreamsBuilder builder = new StreamsBuilder();
         builder.<String, String>stream(IN, Consumed.with(Serdes.String(), Serdes.String()))
-            .mapValues(line -> lift(op, arg, line))
+            .mapValues(line -> answer(op, arg, line))
             .processValues(WithStreamTime::new)
             .to(OUT, Produced.with(Serdes.String(), Serdes.String()));
 
@@ -61,9 +63,9 @@ public class MfStreamKafkaBridgeJob {
             BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
             String line;
             while ((line = r.readLine()) != null) {
-                if (line.isEmpty()) continue;
-                String[] record = line.trim().split(" ");
-                in.pipeInput(null, record[0], Long.parseLong(record[1]) + ORIGIN);
+                if (line.isBlank()) continue;
+                line = line.trim();
+                in.pipeInput(null, line, eventTime(line) + ORIGIN);
                 System.out.println(out.readValue());
                 System.out.flush();
             }
@@ -77,6 +79,34 @@ public class MfStreamKafkaBridgeJob {
         @Override public void process(FixedKeyRecord<String, String> record) {
             context.forward(record.withValue(record.value() + " " + (context.currentStreamTimeMs() - ORIGIN)));
         }
+    }
+
+    // The record of a line and its event time, which follows the last space.
+    static String value(String line) { return line.substring(0, line.lastIndexOf(' ')); }
+    static long eventTime(String line) { return Long.parseLong(line.substring(line.lastIndexOf(' ') + 1)); }
+
+    // The answer to a line: the position of a feature, or a float transformed.
+    static String answer(String op, double arg, String line) {
+        return op.equals("positions") ? position(value(line), eventTime(line)) : lift(op, arg, value(line));
+    }
+
+    // The microseconds from 1970, where event times count from, to 2000, where the
+    // timestamps of MEOS do.
+    static final long MEOS_EPOCH = 946684800000000L;
+
+    // Build the position of a feature, its identifier, longitude, latitude and height if
+    // any, as a temporal point at its event time; return the identifier and the MF-JSON.
+    static String position(String record, long eventTime) {
+        String[] f = record.split(" ");
+        double x = Double.parseDouble(f[1]), y = Double.parseDouble(f[2]);
+        Pointer point = f.length > 3
+            ? GeneratedFunctions.geompoint_make3dz(4326, x, y, Double.parseDouble(f[3]))
+            : GeneratedFunctions.geompoint_make2d(4326, x, y);
+        Pointer t = GeneratedFunctions.tpointinst_make(point, eventTime - MEOS_EPOCH);
+        String mfjson = GeneratedFunctions.temporal_as_mfjson(t, 0, 0, 15, null);
+        GeneratedFunctions.meos_free(t);
+        GeneratedFunctions.meos_free(point);
+        return f[0] + " " + mfjson;
     }
 
     // Apply one lifted operation to a single float, carried as a one-instant

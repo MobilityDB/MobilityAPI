@@ -67,23 +67,20 @@ func stampWatermark(ev Event, event, shift int64) {
 	}
 }
 
-// bridgeLine writes a record as the line a bridge job reads: its value and its
-// event time.
-func bridgeLine(v float64, event int64) string {
-	return strconv.FormatFloat(v, 'g', -1, 64) + " " + strconv.FormatInt(event, 10) + "\n"
+// bridgeLine writes a record as the line a bridge job reads: its text and its event
+// time.
+func bridgeLine(text string, event int64) string {
+	return text + " " + strconv.FormatInt(event, 10) + "\n"
 }
 
-// parseBridgeLine reads a line a bridge job writes: the transformed value and the
-// watermark of the job as an event time.
-func parseBridgeLine(line string) (v float64, event int64, ok bool) {
-	f := strings.Fields(line)
-	if len(f) != 2 {
-		return 0, 0, false
+// parseBridgeLine reads a line a bridge job writes: the answer and, after the last
+// space, the watermark of the job as an event time.
+func parseBridgeLine(line string) (answer string, event int64, ok bool) {
+	line = strings.TrimSpace(line)
+	at := strings.LastIndexByte(line, ' ')
+	if at < 0 {
+		return "", 0, false
 	}
-	v, err := strconv.ParseFloat(f[0], 64)
-	if err != nil {
-		return 0, 0, false
-	}
-	event, err = strconv.ParseInt(f[1], 10, 64)
-	return v, event, err == nil
+	event, err := strconv.ParseInt(line[at+1:], 10, 64)
+	return strings.TrimSpace(line[:at]), event, err == nil
 }

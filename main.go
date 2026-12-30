@@ -1869,7 +1869,7 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			"/collections/{cid}/items/{fid}/tproperties/{pname}/ingest":               map[string]any{"post": op("Push a live record ({datetime, value}) to the live queries on the property")},
 			"/collections/{cid}/items/{fid}/tgsequence/queries": map[string]any{
 				"get":  op("List the geometry (position) continuous queries of a feature"),
-				"post": op("Register a geometry continuous query streaming the moving feature's position, or, with aggregation + window, one aggregate per window of its temporal geometry; topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS"),
+				"post": op("Register a geometry continuous query streaming the moving feature's position, on the stream engine that engine names (flink, kafka, nebula, or meos-local for the service itself; the default is that of the service), or, with aggregation + window, one aggregate per window of its temporal geometry; topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS"),
 			},
 			"/collections/{cid}/items/{fid}/tgsequence/queries/{qid}": map[string]any{
 				"get":    op("Geometry continuous-query status (the cquery link object)"),
@@ -1879,7 +1879,7 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 			"/collections/{cid}/items/{fid}/tgsequence/queries/{qid}/ws":     get("Moving-feature positions, or a window aggregate of its temporal geometry, over a WebSocket (see api/streaming-asyncapi.yaml)"),
 			"/collections/{cid}/tgsequence/queries": map[string]any{
 				"get":  op("List the position continuous queries of a collection"),
-				"post": op("Register a continuous query streaming the positions of every moving feature of the collection in timestamp order, each carrying the identifier of its feature; sample (seconds) samples each trajectory, speed plays the positions on the clock of their timestamps that many seconds in a second (sending every intervalMs the positions the clock has reached; without it, one position every intervalMs), and topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS"),
+				"post": op("Register a continuous query streaming the positions of every moving feature of the collection in timestamp order, each carrying the identifier of its feature; sample (seconds) samples each trajectory, speed plays the positions on the clock of their timestamps that many seconds in a second (sending every intervalMs the positions the clock has reached; without it, one position every intervalMs), engine names the stream engine that runs the query (flink, kafka, nebula, or meos-local for the service itself; the default is that of the service), and topic publishes the results to that Kafka topic of MFAPI_KAFKA_BROKERS"),
 			},
 			"/collections/{cid}/tgsequence/queries/{qid}": map[string]any{
 				"get":    op("Collection position continuous-query status (the cquery link object)"),

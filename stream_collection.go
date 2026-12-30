@@ -204,6 +204,7 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 		Sample      int     `json:"sample"`
 		Speed       float64 `json:"speed"`
 		Aggregation string  `json:"aggregation"`
+		Engine      string  `json:"engine"`
 		Topic       string  `json:"topic"`
 	}
 	if r.Body != nil {
@@ -229,6 +230,11 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	eng, err := positionEngine(body.Engine)
+	if err != nil {
+		httpErr(w, 501, err.Error())
+		return
+	}
 	positions, err := collectionPositions(r.Context(), cid, body.Sample)
 	if err != nil {
 		httpErr(w, 400, err.Error())
@@ -243,7 +249,11 @@ func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 	} else {
 		events = replayEvents(qctx, positions, interval)
 	}
-	cq := streamReg.register(spec, nil, events, qcancel)
+	cq, err := registerPositions(qctx, qcancel, eng, spec, events)
+	if err != nil {
+		httpErr(w, 501, err.Error())
+		return
+	}
 	writeJSON(w, 201, cqueryLink(r, cq))
 }
 

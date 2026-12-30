@@ -5,7 +5,8 @@
 (`stream → mapValues(lift) → processValues(stream time) → to`) that reads one float
 and its event time per line from stdin, applies a lifted MEOS operation through
 JMEOS `GeneratedFunctions`, and writes the transformed float and the stream time per
-line to stdout. Arguments: `<op> [arg]`.
+line to stdout. Arguments: `<op> [arg]`. With the operation `positions` it answers the
+positions of moving features instead, each built as a temporal point of MEOS.
 
 The topology runs broker-free through `TopologyTestDriver` (in-process,
 parallelism 1, ordered) — the same execution the BerlinMOD Kafka Streams parity
@@ -56,7 +57,8 @@ engine: a value and its event time in, the transformed value and the watermark o
 in order (the topology runs at parallelism 1). The watermark is the stream time of
 Kafka Streams, the greatest event time read. Kafka Streams refuses a negative
 timestamp, so the job counts event times from 0001-01-01. The tier pairs each output
-with its source instant's timestamp. The same tutorial drives the Flink and Kafka engines by
+with its source instant's timestamp. The operation `positions` reads and answers the
+lines the [Flink job](../flink/README.md#engine-contract) states. The same tutorial drives the Flink and Kafka engines by
 switching `MFAPI_STREAM_ENGINE`; both serve the identical lifted-operation set
 (`ln, exp, log10, ceil, floor, abs, degrees, radians, sin, cos, tan, add, sub,
 mul, div`) and delegate windowed aggregation to the in-process engine.

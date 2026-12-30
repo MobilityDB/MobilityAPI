@@ -87,6 +87,8 @@ type staSel struct {
 	name *string
 	at   string
 	last bool
+	// window is what a filter over the selection requires of the instants it reads
+	window *staWindow
 }
 
 // staEmit receives the entities a reader reads, one at a time.
@@ -502,14 +504,25 @@ type staColumn struct{ col, typ string }
 // in names its type, which the token of Moving Features beside it does not always
 // do, as TInteger is the token of tint and of tbigint.
 func staColumns(ctx context.Context) []staColumn {
-	var out []staColumn
+	var all, out []staColumn
+	var names []string
 	for _, c := range tPropValueColumnNames() {
-		rows, err := db.Query(ctx, "SELECT "+c.name+" FROM mf_tproperty LIMIT 0")
-		if err != nil {
-			continue
+		all, names = append(all, staColumn{c.name, c.typ}), append(names, c.name)
+	}
+	held := func(columns string) bool {
+		rows, err := db.Query(ctx, "SELECT "+columns+" FROM mf_tproperty LIMIT 0")
+		if err == nil {
+			rows.Close()
 		}
-		rows.Close()
-		out = append(out, staColumn{c.name, c.typ})
+		return err == nil
+	}
+	if held(strings.Join(names, ", ")) {
+		return all
+	}
+	for _, c := range all {
+		if held(c.col) {
+			out = append(out, c)
+		}
 	}
 	return out
 }

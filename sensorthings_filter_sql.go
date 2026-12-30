@@ -37,15 +37,20 @@ const staLongest = 200000
 
 // staScope is a set an expression ranges over: the entities of the request, or
 // those a variable of any names. alias is the relation of its rows in SQL, and
-// paths what the expression reads of them.
+// paths what the expression reads of them. twin is the scope whose rows are those
+// of this one too (#staTwin), which reads the paths of both.
 type staScope struct {
 	set, alias string
 	sel        staSel
 	paths      [][]string
+	twin       *staScope
 }
 
 // columns are the columns of a path in the relation of the scope.
 func (s *staScope) columns(path []string) (cols []string) {
+	if s.twin != nil {
+		return s.twin.columns(append([]string{s.set}, path...))
+	}
 	at := slices.IndexFunc(s.paths, func(p []string) bool { return slices.Equal(p, path) })
 	if at < 0 {
 		at = len(s.paths)
@@ -731,6 +736,12 @@ func staJoin(set, alias, target, other string) string {
 // any writes the function any: some entity a relation leads to meets a condition.
 func (c *staCompiler) any(e staExpr) (staValue, error) {
 	outer, path := c.scope(e.path)
+	if len(path) == 1 && staTwin(outer.set, path[0]) && outer.twin == nil {
+		c.vars[e.value] = &staScope{set: path[0], alias: outer.alias, sel: outer.sel, twin: outer}
+		defer delete(c.vars, e.value)
+		cond, err := c.as(e.args[0], "bool")
+		return staValue{kind: "bool", sql: "coalesce(" + cond + ", false)"}, err
+	}
 	from, name, sel, set := "", outer.set, outer.sel, staSet{}
 	for _, hop := range path {
 		r, _ := staRelationNamed(name, hop)
@@ -768,7 +779,9 @@ func (c *staCompiler) any(e staExpr) (staValue, error) {
 		}
 		on += " AND EXISTS (SELECT 1 FROM (" + ends + ") e WHERE " + staJoin("Locations", outer.alias, "HistoricalLocations", "e") + ")"
 	}
-	return staValue{kind: "bool", sql: "EXISTS (SELECT 1 FROM (" + rows + ") " + inner.alias + " WHERE " + on + " AND " + cond + ")"}, nil
+	// OFFSET keeps the relation apart, so that a value the condition names several
+	// times is computed once for each row
+	return staValue{kind: "bool", sql: "EXISTS (SELECT 1 FROM (" + rows + " OFFSET 0) " + inner.alias + " WHERE " + on + " AND " + cond + ")"}, nil
 }
 
 // ordered writes an expression of $orderby as the columns that order by it.

@@ -46,6 +46,12 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 	named := func(name string) func(entity) bool { return func(e entity) bool { return e["name"] == name } }
 	start := func(e entity) time.Time { return staMoment(staAt(e, "phenomenonTime/start")) }
 	eight := time.Date(2026, 1, 1, 8, 10, 0, 0, time.UTC)
+	const square = "geometry'POLYGON((10.19 56.11,10.21 56.11,10.21 56.13,10.19 56.13,10.19 56.11))'"
+	within := func(e entity) bool {
+		at, _ := staAt(e, "location/coordinates").([]any)
+		x, y := staFloat(at[0]), staFloat(at[1])
+		return x > 10.19 && x < 10.21 && y > 56.11 && y < 56.13
+	}
 	for _, c := range []struct {
 		set, expand, filter string
 		meets               func(entity) bool
@@ -73,8 +79,8 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 			return many(e, "HistoricalLocations", func(h entity) bool { return staMoment(h["time"]).Before(eight.Add(50 * time.Minute)) })
 		}},
 		// Of the Locations of a Thing only the last is where it is located
-		{"Things", "Locations", "Locations/any(l: endswith(l/name, '08:10:00Z'))", func(e entity) bool {
-			return many(e, "Locations", func(l entity) bool { return strings.HasSuffix(staString(l["name"]), "08:10:00Z") })
+		{"Things", "Locations", "Locations/any(l: endswith(l/name, '08:45:00+00:00') or endswith(l/name, '08:10:00+00:00'))", func(e entity) bool {
+			return many(e, "Locations", func(l entity) bool { return strings.HasSuffix(staString(l["name"]), "08:45:00+00:00") })
 		}},
 		{"Locations", "Things", "Things/any(t: t/name eq 'Alpha')", func(e entity) bool { return many(e, "Things", named("Alpha")) }},
 		{"Locations", "HistoricalLocations", "HistoricalLocations/any(h: h/time eq 2026-01-01T08:10:00Z)", func(e entity) bool {
@@ -128,6 +134,32 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 			return start(e).Before(eight.Add(15 * time.Minute))
 		}},
 		{"Observations", "", "phenomenonTime gt interval(2026-01-01T08:00:00Z, 2026-01-01T08:10:00Z)", func(e entity) bool { return start(e).After(eight) }},
+		// A window whose bounds lie between two instants holds no value at them
+		{"Observations", "", "phenomenonTime ge 2026-01-01T08:05:00Z and phenomenonTime lt 2026-01-01T08:20:00Z", func(e entity) bool {
+			return start(e).After(eight.Add(-5*time.Minute)) && start(e).Before(eight.Add(10*time.Minute))
+		}},
+		{"Observations", "", "2026-01-01T08:10:00Z ge phenomenonTime and result ne null", func(e entity) bool { return !start(e).After(eight) }},
+		{"Observations", "", "phenomenonTime eq 2026-01-01T08:10:00Z", func(e entity) bool { return start(e).Equal(eight) }},
+		{"Observations", "", "phenomenonTime gt 2026-01-01T09:00:00Z and phenomenonTime lt 2026-01-01T08:00:00Z", func(entity) bool { return false }},
+		{"Observations", "", "phenomenonTime lt 2026-01-01T08:10:00Z or result eq 45", func(e entity) bool { return start(e).Before(eight) || e["result"] == 45.0 }},
+		{"Observations", "", "not (phenomenonTime lt 2026-01-01T08:10:00Z)", func(e entity) bool { return !start(e).Before(eight) }},
+		{"Observations", "", "phenomenonTime gt now() sub duration'P40000D'", func(entity) bool { return true }},
+		{"HistoricalLocations", "Locations", "time gt 2026-01-01T08:05:00Z and Locations/any(l: st_within(l/location, " + square + "))", func(e entity) bool {
+			return staMoment(e["time"]).After(eight.Add(-5*time.Minute)) && many(e, "Locations", within)
+		}},
+		{"HistoricalLocations", "Locations", "not Locations/any(l: st_within(l/location, " + square + "))", func(e entity) bool { return !many(e, "Locations", within) }},
+		{"HistoricalLocations", "Locations", "Locations/any(l: st_disjoint(l/location, " + square + "))", func(e entity) bool { return !many(e, "Locations", within) }},
+		{"HistoricalLocations", "Locations", "Locations/any(l: l/Things/any(t: t/name eq 'Alpha'))", func(e entity) bool {
+			return many(e, "Locations", func(l entity) bool { return l["name"] == "Alpha at 2026-01-01T08:45:00+00:00" })
+		}},
+		{"Locations", "HistoricalLocations", "geo.intersects(" + square + ", location) and HistoricalLocations/any(h: h/time lt 2026-01-01T08:30:00Z)", func(e entity) bool {
+			return within(e) && many(e, "HistoricalLocations", func(h entity) bool { return staMoment(h["time"]).Before(eight.Add(20 * time.Minute)) })
+		}},
+		{"Things", "HistoricalLocations($expand=Locations)", "HistoricalLocations/any(h: h/time gt 2026-01-01T08:05:00Z and h/Locations/any(l: st_within(l/location, " + square + ")))", func(e entity) bool {
+			return many(e, "HistoricalLocations", func(h entity) bool {
+				return staMoment(h["time"]).After(eight.Add(-5*time.Minute)) && many(h, "Locations", within)
+			})
+		}},
 		{"Observations", "", "hour(phenomenonTime, '+05:30') eq 13", func(e entity) bool { return start(e).UTC().Add(330*time.Minute).Hour() == 13 }},
 		{"Observations", "", "validTime/start lt 2027-01-01T00:00:00Z", func(entity) bool { return false }},
 		{"Observations", "Datastream($expand=Thing)", "Datastream/Thing/name eq 'Bravo' or Datastream/name eq 'status'", func(e entity) bool {

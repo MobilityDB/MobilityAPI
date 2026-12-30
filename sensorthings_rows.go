@@ -203,9 +203,9 @@ func staPositions(ctx context.Context, sel staSel,
 		if !ok {
 			return staPart{}, false
 		}
-		instants := "unnest(instants(" + staObserved("trip") + "))"
-		if sel.last {
-			instants = "endInstant(" + staObserved("trip") + ")"
+		instants := "endInstant(" + staObserved("trip") + ")"
+		if !sel.last {
+			instants = "unnest(instants(" + staObservedIn("trip", c.typ, sel.window, w) + "))"
 		}
 		rows := "SELECT " + featCols(generic) + ", i, getTimestamp(i) AS t FROM (SELECT " + featCols(generic) + ", " +
 			instants + " AS i FROM " + ident(c.cid) + w.String() + ") s"
@@ -320,10 +320,10 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 	if !tpropertyStored(ctx) {
 		return nil, nil
 	}
-	typ, w := "CASE", staProperties(sel)
+	typ, w, columns := "CASE", staProperties(sel), staColumns(ctx)
 	interpolation := "CASE"
 	var held, values []string
-	for _, c := range staColumns(ctx) {
+	for _, c := range columns {
 		interpolation += " WHEN " + c.col + " IS NOT NULL THEN " + staInterpolation(c.col)
 		values = append(values, c.col)
 		typ += " WHEN " + c.col + " IS NOT NULL THEN '" + c.typ + "'"
@@ -335,7 +335,7 @@ func staDatastreams(ctx context.Context, sel staSel) ([]staPart, error) {
 	interpolation += " END"
 	w.conds = append(w.conds, "("+strings.Join(held, " OR ")+")")
 	component := "CASE typ"
-	for _, c := range staColumns(ctx) {
+	for _, c := range columns {
 		component += " WHEN '" + c.typ + "' THEN '" + staResults[temporalTypeByName[c.typ].Base] + "'"
 	}
 	component = "(" + component + " END)"
@@ -396,7 +396,7 @@ func staObservations(ctx context.Context, sel staSel) ([]staPart, error) {
 	for _, c := range staColumns(ctx) {
 		conds := strings.Join(append([]string{c.col + " IS NOT NULL"}, w.conds[:stored]...), " AND ")
 		each = append(each, "SELECT cid, fid, name, '"+temporalTypeByName[c.typ].Base+"' AS base, getTimestamp(i) AS t, "+
-			"CAST(getValue(i) AS text) AS v FROM (SELECT cid, fid, name, unnest(instants("+staObserved(c.col)+")) AS i "+
+			"CAST(getValue(i) AS text) AS v FROM (SELECT cid, fid, name, unnest(instants("+staObservedIn(c.col, c.typ, sel.window, w)+")) AS i "+
 			"FROM mf_tproperty WHERE "+conds+") "+c.col+at.String())
 	}
 	if each == nil {

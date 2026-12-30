@@ -25,8 +25,10 @@ func rasterQuery(ctx context.Context, q map[string][]string, typ string, tg int)
 	}
 	src, ok := coverageMeta(ctx, rcid)
 	if !ok {
-		if _, _, found := collectionMeta(ctx, rcid); found {
+		if _, _, err := collectionMeta(ctx, rcid); err == nil {
 			return propSpec{}, statusErr{400, "collection " + rcid + " holds moving features, not rasters"}
+		} else if errStatus(err, 500) != 404 {
+			return propSpec{}, err
 		}
 		return propSpec{}, statusErr{404, "raster collection not found: " + rcid}
 	}
@@ -53,7 +55,10 @@ func rasterQuery(ctx context.Context, q map[string][]string, typ string, tg int)
 		}
 		band = n
 	}
-	_, srid, _ := collectionMeta(ctx, rcid)
+	_, srid, err := collectionMeta(ctx, rcid)
+	if err != nil {
+		return propSpec{}, err
+	}
 
 	seq := "sequenceN(trip, " + itoa(tg) + ")"
 	rows := func(col string) string {

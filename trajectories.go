@@ -128,9 +128,9 @@ func eachTrip(ctx context.Context, tx Tx, cid string, sample int, take func(id, 
 // DeckGL TripsLayer driven by a currentTime clock.
 func trajectories(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	sample := 180

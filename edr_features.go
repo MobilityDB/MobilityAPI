@@ -139,9 +139,9 @@ func edrCollectionQuery(query string) http.HandlerFunc {
 // as #edrQuery answers one over a raster collection.
 func edrFeatureQuery(w http.ResponseWriter, r *http.Request, query string) {
 	cid := r.PathValue("cid")
-	tbl, srid, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), cid)

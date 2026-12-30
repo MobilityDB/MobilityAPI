@@ -120,6 +120,15 @@ func coverageMeta(ctx context.Context, cid string) (coverageSource, bool) {
 	return coverageSource{Table: *tbl, Time: *tm, Raster: *rs, Type: *typ}, true
 }
 
+// noCoverage answers the error a client is owed for a collection #coverageMeta
+// gives no source of: 500 when the engine fails (#collectionMeta), else 404.
+func noCoverage(ctx context.Context, cid string) error {
+	if _, _, err := collectionMeta(ctx, cid); errStatus(err, 404) != 404 {
+		return err
+	}
+	return statusErr{404, "no raster collection " + cid}
+}
+
 // rasterHas reports whether MobilityDB declares the SQL function fn over the
 // raster type typ, reading the generated rasterTypes table as #typeHas reads
 // temporalTypes.
@@ -329,7 +338,8 @@ func listInstances(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	src, ok := coverageMeta(r.Context(), cid)
 	if !ok {
-		httpErr(w, 404, "no raster collection "+cid)
+		err := noCoverage(r.Context(), cid)
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	insts, err := coverageInstances(r.Context(), src)
@@ -362,7 +372,8 @@ func getInstance(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	src, ok := coverageMeta(r.Context(), cid)
 	if !ok {
-		httpErr(w, 404, "no raster collection "+cid)
+		err := noCoverage(r.Context(), cid)
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	inst, err := coverageInstanceByID(r.Context(), cid, src, r.PathValue("iid"))
@@ -395,7 +406,7 @@ func coverageDescription(ctx context.Context, cid string, src coverageSource,
 	var srid int
 	if err := db.QueryRow(ctx, `SELECT title,description,crs FROM collections WHERE id=$1`, cid).
 		Scan(&title, &desc, &srid); err != nil {
-		return nil, statusErr{404, "collection not found"}
+		return nil, registryErr(err)
 	}
 	bands, err := coverageBands(ctx, cid, src)
 	if err != nil {
@@ -466,7 +477,8 @@ func coverageSchema(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	src, ok := coverageMeta(r.Context(), cid)
 	if !ok {
-		httpErr(w, 404, "no raster collection "+cid)
+		err := noCoverage(r.Context(), cid)
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	bands, err := coverageBands(r.Context(), cid, src)
@@ -784,7 +796,8 @@ func getCoverage(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	src, ok := coverageMeta(r.Context(), cid)
 	if !ok {
-		httpErr(w, 404, "no raster collection "+cid)
+		err := noCoverage(r.Context(), cid)
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	nbands := 1

@@ -55,9 +55,9 @@ type bulkPqRow struct {
 }
 
 func bulkIngest(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	// A bulk row is a position, x and y or a WKB point, built into a tgeompoint

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -137,4 +139,54 @@ func TestPropsJSON(t *testing.T) {
 	if got := propsJSON(map[string]any{"model": "X500"}); got != `{"model":"X500"}` {
 		t.Errorf("propsJSON = %q", got)
 	}
+}
+
+// failingEngine is an engine that answers every statement with its error.
+type failingEngine struct{ fakeBackend }
+
+var errEngine = errors.New("the engine closed the session")
+
+type failingRow struct{}
+
+func (failingRow) Scan(...any) error { return errEngine }
+
+func (*failingEngine) QueryRow(context.Context, string, ...any) Row { return failingRow{} }
+func (*failingEngine) Query(context.Context, string, ...any) (Rows, error) {
+	return nil, errEngine
+}
+
+// TestEngineErrorIsNotAMissingCollection asks every route of a collection of a
+// registry that holds no collection, and of an engine that fails: the first is 404
+// "collection not found" or, for a route of a raster collection, "no raster
+// collection", and the second never is. A continuous query is found in the service
+// itself, so its routes ask the engine nothing.
+func TestEngineErrorIsNotAMissingCollection(t *testing.T) {
+	prev := db
+	defer func() { db = prev }()
+	path := strings.NewReplacer("{cid}", "ships", "{fid}", "1", "{tgid}", "1", "{qtype}", "velocity",
+		"{pname}", "speed", "{tvid}", "1", "{iid}", "1")
+	mux, asked := newMux(), 0
+	for _, r := range routeTable() {
+		if !strings.Contains(r.path, "{cid}") || strings.Contains(r.path, "{qid}") {
+			continue
+		}
+		ask := func(engine Backend) (int, string) {
+			db = engine
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(r.method, path.Replace(r.path), strings.NewReader("{}")))
+			return rec.Code, rec.Body.String()
+		}
+		if code, body := ask(&fakeBackend{}); code != 404 {
+			t.Logf("%s %s: %d %s", r.method, r.path, code, body)
+			continue
+		}
+		asked++
+		if code, body := ask(&failingEngine{}); code != 500 || !strings.Contains(body, errEngine.Error()) {
+			t.Errorf("%s %s: the engine fails and the answer is %d %s", r.method, r.path, code, body)
+		}
+	}
+	if asked == 0 {
+		t.Error("no route answers 404 for a collection the registry does not hold")
+	}
+	t.Logf("%d routes asked", asked)
 }

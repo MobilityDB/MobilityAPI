@@ -190,8 +190,8 @@ func paceEvents(ctx context.Context, events []Event, interval time.Duration, spe
 // positions of every moving feature of the collection.
 func postCollectionGeometryQuery(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), cid)

@@ -84,9 +84,9 @@ func collectionShipTyped(ctx context.Context, table string) bool {
 // type Other.
 func timeseries(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	step := 600

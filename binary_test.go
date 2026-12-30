@@ -94,9 +94,9 @@ func TestLiveBinaryOfEveryGeometryType(t *testing.T) {
 			path := items + "/" + fid + "/tgsequence"
 			rec = atsDoAccept(t, mux, path, binaryMedia)
 			binaryOK(t, path, rec)
-			tbl, _, ok := collectionMeta(context.Background(), cid)
-			if !ok {
-				t.Fatalf("no table for collection %s", cid)
+			tbl, _, err := collectionMeta(context.Background(), cid)
+			if err != nil {
+				t.Fatal(err)
 			}
 			read := g.typ + "FromBinary($1)"
 			id, _ := strconv.Atoi(fid)
@@ -122,9 +122,9 @@ func TestLiveBinaryTemporalProperty(t *testing.T) {
 	const vel = "/collections/conformance/items/1/tgsequence/1/velocity"
 	rec = atsDoAccept(t, mux, vel, binaryMedia)
 	binaryOK(t, vel, rec)
-	tbl, _, ok := collectionMeta(context.Background(), "conformance")
-	if !ok {
-		t.Fatal("no table for collection conformance")
+	tbl, _, err := collectionMeta(context.Background(), "conformance")
+	if err != nil {
+		t.Fatal(err)
 	}
 	sameValue(t, "tfloatFromBinary($1)", rec.Body.Bytes(), "SELECT asMFJSON(speed(sequenceN(trip, 1))) FROM "+ident(tbl)+" WHERE id=1")
 }

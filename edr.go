@@ -109,7 +109,8 @@ func edrQuery(query string) http.HandlerFunc {
 		cid := r.PathValue("cid")
 		src, ok := coverageMeta(r.Context(), cid)
 		if !ok {
-			httpErr(w, 404, "no raster collection "+cid)
+			err := noCoverage(r.Context(), cid)
+			httpErr(w, errStatus(err, 500), err.Error())
 			return
 		}
 		if iid := r.PathValue("iid"); iid != "" {
@@ -230,7 +231,10 @@ func edrAlong(ctx context.Context, cid string, src coverageSource, query, coords
 	if len(bands) == 1 {
 		band = bands[0]
 	}
-	_, srid, _ := collectionMeta(ctx, cid)
+	_, srid, err := collectionMeta(ctx, cid)
+	if err != nil {
+		return nil, err
+	}
 
 	args := []any{coords}
 	geom := "ST_GeomFromText($1, 4326)"

@@ -610,8 +610,8 @@ func replayInstants(ctx context.Context, insts []Instant, interval time.Duration
 func postQuery(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	name := r.PathValue("pname")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))

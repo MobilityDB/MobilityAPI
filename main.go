@@ -353,10 +353,24 @@ func httpErr(w http.ResponseWriter, code int, desc string) {
 }
 
 // collectionMeta validates the collection id against the registry and returns
-// the feature table name and crs (whitelist — no interpolation of user input).
-func collectionMeta(ctx context.Context, cid string) (table string, srid int, ok bool) {
-	err := db.QueryRow(ctx, `SELECT id, crs FROM collections WHERE id=$1`, cid).Scan(&table, &srid)
-	return table, srid, err == nil
+// the feature table name and crs (whitelist — no interpolation of user input),
+// or the error #registryErr answers.
+func collectionMeta(ctx context.Context, cid string) (table string, srid int, err error) {
+	err = db.QueryRow(ctx, `SELECT id, crs FROM collections WHERE id=$1`, cid).Scan(&table, &srid)
+	return table, srid, registryErr(err)
+}
+
+// registryErr answers the error a client is owed when the registry gives no row
+// for a collection: 404 when it holds none, and 500 with the engine's own message
+// when the engine fails, which says nothing of the collection.
+func registryErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrNoRows) {
+		return statusErr{404, "collection not found"}
+	}
+	return statusErr{500, err.Error()}
 }
 
 // collectionGeneric reports whether a collection's feature table carries a
@@ -522,14 +536,14 @@ func getCollection(w http.ResponseWriter, r *http.Request) {
 // is empty as the collection answers features and no parameter value, and the
 // distanceunits of its radius.
 func featureCollectionDescription(ctx context.Context, cid string) (map[string]any, error) {
-	tbl, srid, ok := collectionMeta(ctx, cid)
-	if !ok {
-		return nil, statusErr{404, "collection not found"}
+	tbl, srid, err := collectionMeta(ctx, cid)
+	if err != nil {
+		return nil, err
 	}
 	var title, desc, itemType *string
 	if err := db.QueryRow(ctx, `SELECT title,description,item_type FROM collections WHERE id=$1`, cid).
 		Scan(&title, &desc, &itemType); err != nil {
-		return nil, statusErr{404, "collection not found"}
+		return nil, registryErr(err)
 	}
 	crsURI := "http://www.opengis.net/def/crs/EPSG/0/" + itoa(srid)
 	// The one system the Core admits for a collection's spatial extent.
@@ -686,8 +700,11 @@ func postCollection(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "collection id must match [a-z_][a-z0-9_]* (a plain SQL identifier)")
 		return
 	}
-	if _, _, exists := collectionMeta(r.Context(), c.ID); exists {
+	if _, _, err := collectionMeta(r.Context(), c.ID); err == nil {
 		httpErr(w, 409, "collection already exists")
+		return
+	} else if errStatus(err, 500) != 404 {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	if c.Coverage != nil {
@@ -798,9 +815,9 @@ func putCollection(w http.ResponseWriter, r *http.Request) {
 // and deletes the registry row in one transaction.
 func deleteCollection(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	tx, err := db.Begin(r.Context())
@@ -949,9 +966,9 @@ func excludesGeometry(q map[string][]string) (bool, error) {
 // streamItems writes the FeatureCollection incrementally from a server-side
 // cursor: bounded memory for any result size; keyset next link for paging.
 func streamItems(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	q := r.URL.Query()
@@ -1040,9 +1057,9 @@ func streamItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func getItem(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -1435,9 +1452,9 @@ func clipSub(expr, subParam string, q url.Values, args []any) (string, []any, er
 // tgSequence returns the moving feature's temporal geometry (MF-JSON), optionally
 // clipped to a datetime interval or to leaf instants.
 func tgSequence(w http.ResponseWriter, r *http.Request) {
-	tbl, _, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -1517,9 +1534,9 @@ func tgSequenceQuery(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "unknown query type: "+q)
 		return
 	}
-	tbl, _, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -1588,8 +1605,8 @@ func tgSequenceQuery(w http.ResponseWriter, r *http.Request) {
 func getTProperty(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	name := r.PathValue("pname")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -1685,9 +1702,9 @@ func writeTemporalProperty(w http.ResponseWriter, r *http.Request, tbl, name str
 // listTProperties lists the stored temporal properties of a feature.
 func listTProperties(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -1912,9 +1929,9 @@ func apiDoc(w http.ResponseWriter, r *http.Request) {
 // emits the columnar WKB + bbox/time sidecar form the lake can prune by space
 // and time, and convert into the columnar temporal layout (MEOS-ARROW).
 func export(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), r.PathValue("cid"))
@@ -2072,9 +2089,9 @@ func streamParquet(w http.ResponseWriter, r *http.Request, tbl, typ, tgExpr, whe
 }
 
 func postItem(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), r.PathValue("cid"))
@@ -2098,7 +2115,7 @@ func postItem(w http.ResponseWriter, r *http.Request) {
 	}
 	tgBytes, _ := json.Marshal(feat.TG)
 	// default to the collection CRS; an explicit feature crs overrides it
-	srid, err := featureCRS(r.Context(), feat.CRS, srid)
+	srid, err = featureCRS(r.Context(), feat.CRS, srid)
 	if err != nil {
 		httpErr(w, errStatus(err, 400), err.Error())
 		return
@@ -2164,9 +2181,9 @@ func propsJSON(props map[string]any) string {
 
 // putItem replaces a moving feature's temporal geometry (and name).
 func putItem(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), r.PathValue("cid"))
@@ -2207,9 +2224,9 @@ func putItem(w http.ResponseWriter, r *http.Request) {
 // deleteItem removes a moving feature and any temporal properties stored on it.
 func deleteItem(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -2241,9 +2258,9 @@ func purgeTProps(ctx context.Context, where string, args ...any) {
 // postTgSequence appends a temporally-disjoint sub-trajectory to the feature's
 // temporal geometry. MobilityDB's merge rejects time overlap (mapped to 409).
 func postTgSequence(w http.ResponseWriter, r *http.Request) {
-	tbl, srid, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, srid, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	typ := collectionType(r.Context(), r.PathValue("cid"))
@@ -2284,9 +2301,9 @@ func postTgSequence(w http.ResponseWriter, r *http.Request) {
 // temporal value, so it is queryable with the same operators as the trajectory.
 func postTProperties(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -2378,8 +2395,8 @@ func postTProperties(w http.ResponseWriter, r *http.Request) {
 // values must be temporally disjoint from the existing ones (overlap → 409).
 func postTPropertyValues(w http.ResponseWriter, r *http.Request) {
 	cid, name := r.PathValue("cid"), r.PathValue("pname")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -2435,8 +2452,8 @@ func postTPropertyValues(w http.ResponseWriter, r *http.Request) {
 // deleteTProperty removes a stored temporal property from a feature.
 func deleteTProperty(w http.ResponseWriter, r *http.Request) {
 	cid, name := r.PathValue("cid"), r.PathValue("pname")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -2466,8 +2483,8 @@ func deleteTProperty(w http.ResponseWriter, r *http.Request) {
 // temporal primitive geometry of the same feature the same way.
 func deleteTPropertyValue(w http.ResponseWriter, r *http.Request) {
 	cid, name := r.PathValue("cid"), r.PathValue("pname")
-	if _, _, ok := collectionMeta(r.Context(), cid); !ok {
-		httpErr(w, 404, "collection not found")
+	if _, _, err := collectionMeta(r.Context(), cid); err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -2526,9 +2543,9 @@ func deleteTPropertyValue(w http.ResponseWriter, r *http.Request) {
 // deleteTgSequence removes one temporal primitive geometry (a member sequence)
 // from the feature's tgeompoint sequence set, addressed by its 1-based index.
 func deleteTgSequence(w http.ResponseWriter, r *http.Request) {
-	tbl, _, ok := collectionMeta(r.Context(), r.PathValue("cid"))
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), r.PathValue("cid"))
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))

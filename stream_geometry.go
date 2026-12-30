@@ -142,9 +142,9 @@ func geometryEvents(ctx context.Context, tbl string, fid int, interval time.Dura
 // feature's position.
 func postGeometryQuery(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
-	tbl, _, ok := collectionMeta(r.Context(), cid)
-	if !ok {
-		httpErr(w, 404, "collection not found")
+	tbl, _, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
 		return
 	}
 	fid, err := strconv.Atoi(r.PathValue("fid"))
@@ -214,7 +214,11 @@ func postGeometryQuery(w http.ResponseWriter, r *http.Request) {
 // engine, which computes each window by MEOS.
 func postGeometryAggregate(w http.ResponseWriter, r *http.Request, cid, tbl string, fid int, agg string,
 	wb windowBody, region, engine, topic string, interval time.Duration) {
-	_, srid, _ := collectionMeta(r.Context(), cid)
+	_, srid, err := collectionMeta(r.Context(), cid)
+	if err != nil {
+		httpErr(w, errStatus(err, 500), err.Error())
+		return
+	}
 	typ := collectionType(r.Context(), cid)
 	aggs := geometryAggregations(typ, srid)
 	why, known := aggs[agg]

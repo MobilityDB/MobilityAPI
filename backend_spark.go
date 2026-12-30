@@ -12,16 +12,57 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"net"
 	"reflect"
+	"strconv"
 	"strings"
 
+	"github.com/apache/spark-connect-go/v35/spark/client/channel"
 	"github.com/apache/spark-connect-go/v35/spark/sql"
 	"github.com/apache/spark-connect-go/v35/spark/sql/types"
+	"golang.org/x/oauth2"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials/oauth"
 )
+
+// sparkMaxMessage is the size of the largest message of Spark Connect the tier
+// takes and sends, the one PySpark's client states (GRPC_MAX_MESSAGE_LENGTH_DEFAULT).
+// Spark answers a row in one message, and the value of a long trip exceeds the
+// 4 MiB gRPC takes by default.
+const sparkMaxMessage = 128 << 20
+
+// sparkChannel is the connection channel.BaseBuilder describes, opened with
+// #sparkMaxMessage: its Build takes no option of gRPC. As there, a connection
+// string that holds a token opens a TLS connection which sends it.
+type sparkChannel struct{ *channel.BaseBuilder }
+
+func (c sparkChannel) Build(context.Context) (*grpc.ClientConn, error) {
+	opts := []grpc.DialOption{
+		grpc.WithAuthority(c.Host()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(sparkMaxMessage),
+			grpc.MaxCallSendMsgSize(sparkMaxMessage)),
+	}
+	if c.Token() == "" {
+		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	} else {
+		token := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: c.Token(), TokenType: "bearer"})
+		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{})),
+			grpc.WithPerRPCCredentials(oauth.TokenSource{TokenSource: token}))
+	}
+	return grpc.NewClient(net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), opts...)
+}
 
 func openSpark(dsn string) (Backend, error) {
 	remote := "sc://" + strings.TrimPrefix(dsn, "spark://")
-	s, err := sql.NewSessionBuilder().Remote(remote).Build(context.Background())
+	base, err := channel.NewBuilder(remote)
+	if err != nil {
+		return nil, err
+	}
+	s, err := sql.NewSessionBuilder().Remote(remote).
+		WithChannelBuilder(sparkChannel{base}).Build(context.Background())
 	if err != nil {
 		return nil, err
 	}

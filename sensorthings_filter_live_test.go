@@ -112,7 +112,7 @@ func TestLiveSensorThingsFilter(t *testing.T) {
 		{"Datastreams", "Sensor", "Sensor/id eq 'conformance' and contains(description, 'ground')", func(e entity) bool {
 			return staAt(e, "Sensor/id") == "conformance" && strings.Contains(staString(e["description"]), "ground")
 		}},
-		{"Datastreams", "ObservedProperty", "ObservedProperty/any(p: p/name eq 'status')", func(e entity) bool { return many(e, "ObservedProperty", named("status")) }},
+		{"Datastreams", "ObservedProperties", "ObservedProperties/any(p: p/name eq 'status')", func(e entity) bool { return many(e, "ObservedProperties", named("status")) }},
 		// The path without the variable is one of the Datastream
 		{"Datastreams", "Observations", "Observations/any(o: o/result gt length(name) mul 3)", func(e entity) bool {
 			return many(e, "Observations", func(o entity) bool {

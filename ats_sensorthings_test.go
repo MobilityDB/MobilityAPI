@@ -229,7 +229,7 @@ func TestLiveSensorThingsResultTypes(t *testing.T) {
 		result, _ := d["resultType"].(map[string]any)
 		components[result["type"]]++
 		var ids, definitions []string
-		for _, p := range staList(t, mux, d["ObservedProperty@navigationLink"].(string)) {
+		for _, p := range staList(t, mux, d["ObservedProperties@navigationLink"].(string)) {
 			ids = append(ids, p["@id"].(string))
 			definitions = append(definitions, p["definition"].(string))
 		}

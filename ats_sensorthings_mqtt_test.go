@@ -230,7 +230,7 @@ func staTopicsHeld() (topics []string) {
 	one := staTopicRoot + "Things('" + staTrial + ":1')"
 	speed := staTopicRoot + "Datastreams('" + staTrial + ":1:speed')"
 	return append(topics, one, staTopicRoot+"Sensors('"+staTrial+"')", one+"/Locations", one+"/HistoricalLocations", one+"/Datastreams", speed, speed+"/Observations",
-		speed+"/Thing", speed+"/Sensor", speed+"/ObservedProperty", staTopicRoot+"Sensors('"+staTrial+"')/Datastreams",
+		speed+"/Thing", speed+"/Sensor", speed+"/ObservedProperties", staTopicRoot+"Sensors('"+staTrial+"')/Datastreams",
 		staTopicRoot+"ObservedProperties('"+staTrial+":speed')/Datastreams",
 		staTopicRoot+"Observations('"+staTrial+":1:speed:20260101T000000Z')",
 		staTopicRoot+"Locations('"+staTrial+":1:20260101T010000Z')/Things")
@@ -529,7 +529,7 @@ func TestLiveSensorThingsPubSubSelect(t *testing.T) {
 // HTTP reads them after the write; #staExpands reads them there.
 func TestLiveSensorThingsPubSubExpand(t *testing.T) {
 	topics := []string{staTopicRoot + "Observations?$expand=Datastream($expand=Thing;$select=name)", staTopicRoot + "Things?$expand=Datastreams,Locations",
-		staTopicRoot + "Datastreams('" + staTrial + ":1:speed')?$expand=Observations($select=result;$top=1),ObservedProperty",
+		staTopicRoot + "Datastreams('" + staTrial + ":1:speed')?$expand=Observations($select=result;$top=1),ObservedProperties",
 		staTopicRoot + "Sensors('" + staTrial + "')/Datastreams?$expand=Thing"}
 	seen := map[string]bool{}
 	staWhileWritten(t, topics, func(c *staClient, write string, got []staNoted) {

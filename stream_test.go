@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -240,4 +242,52 @@ func TestBridgeWatermark(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkWatermarks(t, &bridgeEngine{name: "awk", argv: []string{awk, "-f", job, "--"}})
+}
+
+// A query on a bridge job ends as the job does: failed when the job ends with an
+// error, as a query of the in-process engine whose value MEOS refuses, and stopped
+// when the job ends well or the query is cancelled. The tier collects the exit of
+// the job in each case, so none is left as a zombie process.
+func TestBridgeJobStatus(t *testing.T) {
+	for _, c := range []struct {
+		name, script string
+		cancel       bool
+		want         string
+	}{
+		{"error", "read v t; echo $v $t; exit 3", false, "failed"},
+		{"end", "read v t; echo $v $t", false, "stopped"},
+		{"cancel", "read v t; echo $v $t; read v t", true, "stopped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			src := make(chan Instant, 1)
+			src <- Instant{T: "2020-01-01T00:00:00Z", V: 1}
+			e := &bridgeEngine{name: "sh", argv: []string{"sh", "-c", c.script}}
+			h, err := e.Submit(ctx, QuerySpec{Op: "abs"}, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := <-h.Results(); !ok {
+				t.Fatal("the job answered no value")
+			}
+			if c.cancel {
+				cancel()
+			}
+			for range h.Results() {
+			}
+			if got := h.Status(); got != c.want {
+				t.Errorf("status = %q, want %q", got, c.want)
+			}
+			out, err := exec.Command("ps", "-o", "stat=,comm=", "--ppid", strconv.Itoa(os.Getpid())).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, child := range strings.Split(string(out), "\n") {
+				if strings.HasPrefix(child, "Z") && strings.Contains(child, "sh") {
+					t.Errorf("the job is left as a zombie process: %s", child)
+				}
+			}
+		})
+	}
 }

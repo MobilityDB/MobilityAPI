@@ -202,9 +202,13 @@ var staTrials = []struct {
 		"datetimes":["2026-01-05T00:00:00Z","2026-01-05T01:00:00Z"],"interpolation":"Linear"}`},
 	{"more values", "POST", "/" + staTrial + "/items/1/tproperties/speed", `{"values":[30,4],
 		"datetimes":["2026-01-02T00:00:00Z","2026-01-02T01:00:00Z"],"interpolation":"Linear"}`},
+	{"values that go on as the last ones", "POST", "/" + staTrial + "/items/1/tproperties/speed", `{"values":[4,-22],
+		"datetimes":["2026-01-02T01:00:00Z","2026-01-02T02:00:00Z"],"interpolation":"Linear"}`},
 	{"more positions", "POST", "/" + staTrial + "/items/1/tgsequence", `{"type":"MovingPoint","coordinates":[[4,4],[6,7]],
 		"datetimes":["2026-01-02T00:00:00Z","2026-01-02T01:00:00Z"],"interpolation":"Linear"}`},
 	{"positions deleted", "DELETE", "/" + staTrial + "/items/1/tgsequence/2", ""},
+	{"positions before the last one", "POST", "/" + staTrial + "/items/1/tgsequence", `{"type":"MovingPoint","coordinates":[[3,3],[2,1]],
+		"datetimes":["2025-12-31T00:00:00Z","2025-12-31T01:00:00Z"],"interpolation":"Linear"}`},
 	{"a feature replaced", "PUT", "/" + staTrial + "/items/1", `{"type":"Feature","properties":{"name":"First","kind":"b"},"temporalGeometry":
 		{"type":"MovingPoint","coordinates":[[1,1],[2,3],[9,9]],"datetimes":["2026-01-01T00:00:00Z","2026-01-01T01:00:00Z","2026-01-03T00:00:00Z"],"interpolation":"Linear"}}`},
 	{"a batch", "POST", "/" + staTrial + "/bulk", `{"type":"FeatureCollection","features":[

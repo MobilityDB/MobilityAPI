@@ -599,6 +599,7 @@ func staMeet(a, b staSel) (staSel, bool) {
 	if a.at == "" {
 		a.at = b.at
 	}
+	a.window = a.window.and(b.window)
 	a.last = a.last || b.last
 	return a, (b.cid == "" || a.cid == b.cid) && (b.fid == nil || *a.fid == *b.fid) &&
 		(b.name == nil || *a.name == *b.name) && (b.at == "" || a.at == b.at)

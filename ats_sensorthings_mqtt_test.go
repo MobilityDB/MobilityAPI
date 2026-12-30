@@ -50,6 +50,47 @@ func staConnect(t *testing.T) (c *staClient, done func()) {
 	}
 }
 
+// TestSensorThingsBrokerCloses holds the broker to closing, and to disconnecting its
+// clients, while others leave it. The clients leave at any time, so it closes many.
+func TestSensorThingsBrokerCloses(t *testing.T) {
+	for round := range 300 {
+		b, err := startStaMQTT("127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := staDial(t, "stays")
+		leaving, closed := make(chan struct{}), make(chan struct{})
+		for range 4 {
+			go func() {
+				for {
+					select {
+					case <-leaving:
+						return
+					default:
+						b.server.Clients.Delete("left")
+					}
+				}
+			}()
+		}
+		go func() {
+			b.stop()
+			close(closed)
+		}()
+		late := time.After(20 * time.Second)
+		for _, wait := range []struct {
+			what string
+			done <-chan struct{}
+		}{{"the broker is not closed", closed}, {"its client is not disconnected", c.Done()}} {
+			select {
+			case <-wait.done:
+			case <-late:
+				t.Fatalf("round %d: %s", round, wait.what)
+			}
+		}
+		close(leaving)
+	}
+}
+
 // staDial connects a client, as #startMQTTIngest connects one of MQTT 3.
 func staDial(t *testing.T, id string) *staClient {
 	t.Helper()

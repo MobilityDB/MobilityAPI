@@ -51,6 +51,26 @@ type staMQTT struct {
 	staWatch
 }
 
+// staListener is the listener of the broker. The broker finds the clients to
+// disconnect from a listener it closes by GetByListener, which locks its clients for
+// reading twice, and a client that leaves between the two holds the broker for ever
+// (https://github.com/mochi-mqtt/server/issues/488).
+type staListener struct {
+	listeners.Listener
+	server *mqttserver.Server
+}
+
+// Close closes the listener and disconnects its clients, read by one lock.
+func (l staListener) Close(listeners.CloseFn) {
+	l.Listener.Close(func(id string) {
+		for _, cl := range l.server.Clients.GetAll() {
+			if cl.Net.Listener == id && !cl.Closed() {
+				l.server.DisconnectClient(cl, packets.ErrServerShuttingDown)
+			}
+		}
+	})
+}
+
 // staBroker is the broker of the service, nil when it runs none.
 var staBroker atomic.Pointer[staMQTT]
 
@@ -69,9 +89,9 @@ func startStaMQTT(address string) (*staMQTT, error) {
 					}
 					return a
 				}}))}),
-		listener: listeners.NewTCP(listeners.Config{ID: "sensorthings", Address: address}),
-		busy:     make(chan struct{}, envInt("MFAPI_MAXCONNS", 16)),
+		busy: make(chan struct{}, envInt("MFAPI_MAXCONNS", 16)),
 	}
+	b.listener = staListener{listeners.NewTCP(listeners.Config{ID: "sensorthings", Address: address}), b.server}
 	err := b.server.AddHook(b, nil)
 	if err == nil {
 		err = b.server.AddListener(b.listener)

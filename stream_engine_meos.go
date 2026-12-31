@@ -62,7 +62,8 @@ func initMEOSProcess() error {
 // thread: the query's goroutine never unlocks its thread, so the thread ends
 // with the query and serves no second one.
 func initMEOSThread() error {
-	if err := functions.MeosInitializeTimezone("UTC"); err != nil {
+	utc := "UTC"
+	if err := functions.MeosInitializeTimezone(&utc); err != nil {
 		return err
 	}
 	return functions.MeosInitializeCollation()

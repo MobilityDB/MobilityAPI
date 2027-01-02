@@ -155,27 +155,12 @@ func TestEIntersectsByCompositionIsStated(t *testing.T) {
 	}
 }
 
-// A type no collection can hold is refused when the collection is created, and
-// a filter MobilityDB states no function for over the type is refused rather
-// than answered by the box test alone.
+// A type no collection can hold is refused when the collection is created.
 func TestLiveCollectionTypeRefusals(t *testing.T) {
 	mux, done := atsLiveMux(t)
 	defer done()
 	rec := atsDo(t, mux, "POST", "/collections", `{"id":"typed_float","temporalGeometryType":"tfloat"}`)
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "th3index") {
 		t.Errorf("a tfloat collection = %d, want 400 naming the types accepted (%s)", rec.Code, rec.Body.String())
-	}
-	const cid = "typed_bbox"
-	atsDo(t, mux, "DELETE", "/collections/"+cid, "")
-	defer atsDo(t, mux, "DELETE", "/collections/"+cid, "")
-	if rec := atsDo(t, mux, "POST", "/collections", `{"id":"`+cid+`","temporalGeometryType":"th3index","crs":4326}`); rec.Code != 201 {
-		t.Fatalf("POST /collections = %d (%s)", rec.Code, rec.Body.String())
-	}
-	// MobilityDB relates a cell to a geography alone, so a bbox over cells is a
-	// longitude and latitude box (#geographic), which eOverlaps decides and
-	// MobilityDB states no eOverlaps over a cell
-	rec = atsDo(t, mux, "GET", "/collections/"+cid+"/items?bbox=0,0,1,1", "")
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "eOverlaps") {
-		t.Errorf("bbox over a th3index collection = %d, want 400 naming eOverlaps (%s)", rec.Code, rec.Body.String())
 	}
 }

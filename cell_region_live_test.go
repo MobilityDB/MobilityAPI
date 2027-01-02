@@ -71,11 +71,20 @@ func TestLiveEDRQueriesOverCells(t *testing.T) {
 				t.Errorf("%s, %s: %v, want %v", c.typ, q.name, got, q.want)
 			}
 		}
-		// MobilityDB states no eOverlaps over a cell, so a box is refused, as
-		// over any geography it cannot test a box against
-		for _, path := range []string{"/cube?z=0&bbox=4,50,5,51", "/items?bbox=4,50,5,51"} {
-			if rec := atsDo(t, mux, "GET", "/collections/"+cid+path, ""); rec.Code != 400 {
-				t.Errorf("%s: %s answered %d, want 400: %s", c.typ, path, rec.Code, rec.Body.String())
+		// A box is a longitude and latitude box on the spheroid, which
+		// eOverlaps(th3index, stbox) and eOverlaps(ts2cell, stbox) decide
+		for _, q := range []struct {
+			name, path string
+			want       []string
+		}{
+			{"the box about Brussels of /cube", "cube?z=0&bbox=4,50,5,51", []string{brussels}},
+			{"the box about Brussels of /items", "items?bbox=4,50,5,51", []string{brussels}},
+			{"the box far from both of /cube", "cube?z=0&bbox=10,10,11,11", []string{}},
+			{"the box far from both of /items", "items?bbox=10,10,11,11", []string{}},
+		} {
+			rec := atsDo(t, mux, "GET", "/collections/"+cid+"/"+q.path, "")
+			if got := geographicIDs(t, rec.Code, rec.Body.String()); !reflect.DeepEqual(got, q.want) {
+				t.Errorf("%s, %s: %v, want %v", c.typ, q.name, got, q.want)
 			}
 		}
 	}

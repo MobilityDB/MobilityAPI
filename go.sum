@@ -2,8 +2,8 @@ cloud.google.com/go/compute/metadata v0.9.0 h1:pDUj4QMoPejqq20dK0Pg2N4yG9zIkYGdB
 cloud.google.com/go/compute/metadata v0.9.0/go.mod h1:E0bWwX5wTnLPedCKqk3pJmVgCBSM6qQI1yTBdEb3C10=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
-github.com/MobilityDB/GoMEOS v0.2.1-0.20261231120346-2a59eef7a9c2 h1:Z26I3zGHtcPojL3ROwr7tUcbkXwjK9yk9KUorlC+hak=
-github.com/MobilityDB/GoMEOS v0.2.1-0.20261231120346-2a59eef7a9c2/go.mod h1:k+hj+EbBlhp0LLJCmtGUMr49pP3tyjsd4akGXxt0muc=
+github.com/MobilityDB/GoMEOS v0.2.1-0.20270102042725-0b68ad6c54c1 h1:HtPkz6ZcOA1RAmdP/Zr4xDf8lcjhtmPVaCz7JeUpv38=
+github.com/MobilityDB/GoMEOS v0.2.1-0.20270102042725-0b68ad6c54c1/go.mod h1:k+hj+EbBlhp0LLJCmtGUMr49pP3tyjsd4akGXxt0muc=
 github.com/alecthomas/assert/v2 v2.10.0 h1:jjRCHsj6hBJhkmhznrCzoNpbA3zqy0fYiUcYZP/GkPY=
 github.com/alecthomas/assert/v2 v2.10.0/go.mod h1:Bze95FyfUr7x34QZrjL+XP+0qgp/zg8yS+TtBj1WA3k=
 github.com/alecthomas/repr v0.4.0 h1:GhI2A8MACjfegCPVq9f1FLvIBS+DrQ2KQBFZP1iFzXc=
